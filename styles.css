@@ -719,8 +719,10 @@ tbody tr:hover td{background:var(--superficie-2)}
 }
 
 /* ---------- Impressão: o relatório como documento ---------- */
-/* Elementos que só existem no papel (cabeçalho do relatório, tabela de
-   valores do histórico): invisíveis na tela em qualquer tema. */
+/* Sistema de documento do PRINT_DESIGN.md: papel A4, hierarquia por
+   tamanho/peso/espaço, tabelas editoriais de hairlines e UM acento
+   esmeralda fechado. Elementos .print-only só existem no papel:
+   invisíveis na tela em qualquer tema. */
 .print-only{display:none !important}
 
 /* Folha A4 com margens de documento e rodapé corrido com a assinatura
@@ -731,7 +733,7 @@ tbody tr:hover td{background:var(--superficie-2)}
   @bottom-center{
     content:"Poupaí — Feito por Lucas Carvalho · Página " counter(page) " de " counter(pages);
     font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
-    font-size:8.5pt;
+    font-size:8pt;
     color:#687786;
   }
 }
@@ -739,7 +741,8 @@ tbody tr:hover td{background:var(--superficie-2)}
 @media print{
   /* Paleta de papel — vale nos dois temas: quem imprime a partir do
      tema escuro recebe o mesmo documento branco, sem gastar tinta com
-     fundo chapado. É a direção "extrato impresso" levada ao papel. */
+     fundo chapado. Essencialmente monocromático, com o esmeralda
+     fechado só nos acentos finos definidos no PRINT_DESIGN.md. */
   :root{
     --fundo:#FFFFFF; --superficie:#FFFFFF; --superficie-2:#F4F6F8;
     --borda:#D9DEE4; --borda-forte:#AEB9C4;
@@ -755,15 +758,20 @@ tbody tr:hover td{background:var(--superficie-2)}
     color-scheme:light;
   }
   html,body{background:#FFFFFF !important}
-  /* Formas e fundos fiéis no papel: barras do gráfico, filetes e
-     cabeçalhos de tabela saem como estão definidos, sem o navegador
-     "economizar tinta" por conta própria. */
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-size:10pt;line-height:1.55}
+  p{orphans:3;widows:3}
+
+  /* Cor exata SOMENTE nos acentos finos: a barra proporcional das
+     categorias e os traços do gráfico. O resto é tinta sobre papel —
+     nada de área grande de cor pedindo fidelidade ao navegador. */
+  .imp-barra-fill,.grafico-svg,.grafico-svg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
   /* O chrome do app não vai para o papel: navegação, assistente,
-     modais, avisos temporários e qualquer controle interativo. */
+     modais, avisos temporários e qualquer controle interativo. Nos
+     Relatórios, a faixa e a grade de categorias DA TELA também ficam
+     fora — o papel usa o sumário executivo e as tabelas ranqueadas. */
   .sidebar,.barra-inferior,.topbar-mobile,.toasts,.bot-flut,#mais,#modal,
-  #banner-local,#auth,.btn,.btn-icone,.no-print{display:none !important}
+  #banner-local,#auth,.btn,.btn-icone,.no-print,.rel-tela,.rel-grade-cat{display:none !important}
   .print-only{display:block !important}
 
   /* Documento, não tela: largura total da folha, sem respiro de app. */
@@ -771,48 +779,92 @@ tbody tr:hover td{background:var(--superficie-2)}
   .conteudo{max-width:none;width:auto;padding:0;margin:0}
   .tabela-wrap{overflow:visible}
 
-  /* Cabeçalho do documento (só papel): marca à esquerda, título,
-     período, titular e data de geração à direita, filete forte abaixo. */
-  .imp-cabecalho{display:flex !important;align-items:flex-start;gap:4mm;
-    border-bottom:2px solid var(--texto);padding-bottom:4mm;margin-bottom:6mm}
-  .imp-logo{width:11mm;height:11mm;border-radius:2mm;flex:none}
+  /* --- Capa-cabeçalho: marca, filete esmeralda, título grande e
+     grade de metadados (rótulo miúdo em caixa-alta, valor abaixo). --- */
+  .imp-cabecalho{display:block !important;margin:0 0 7mm;break-inside:avoid}
+  .imp-marca-linha{display:flex !important;align-items:center;gap:3mm;
+    padding-bottom:3.2mm;border-bottom:.55mm solid #12805A}
+  .imp-logo{width:10mm;height:10mm;border-radius:2mm;flex:none}
   .imp-id{flex:1;min-width:0}
-  .imp-marca{font-size:16pt;font-weight:800;letter-spacing:-.01em;line-height:1.1;color:var(--texto)}
-  .imp-marca span{color:var(--verde-texto)}
-  .imp-slogan{font-size:8.5pt;color:var(--suave);margin-top:.6mm}
-  .imp-doc{text-align:right;flex:none}
-  .imp-titulo{font-size:13.5pt;font-weight:700;line-height:1.15;color:var(--texto)}
-  .imp-meta{font-size:9pt;color:var(--suave);margin-top:.8mm}
+  .imp-marca{font-size:15pt;font-weight:800;letter-spacing:-.01em;line-height:1.1;color:var(--texto)}
+  .imp-marca span{color:#12805A}
+  .imp-slogan{font-size:8pt;color:var(--suave);margin-top:.5mm}
+  .imp-titulo{font-size:20pt;font-weight:700;letter-spacing:-.015em;line-height:1.15;
+    color:var(--texto);margin:6.5mm 0 4.5mm}
+  .imp-meta-grade{display:grid !important;grid-template-columns:repeat(4,1fr);gap:5mm;
+    padding-bottom:4.5mm;border-bottom:1px solid var(--borda-forte)}
+  .imp-rotulo{font-size:7.5pt;font-weight:600;text-transform:uppercase;
+    letter-spacing:.09em;color:var(--suave)}
+  .imp-meta-valor{font-size:10pt;font-weight:600;color:var(--texto);
+    margin-top:1mm;line-height:1.35}
 
-  /* Painéis viram seções de documento: sem caixa nem sombra, título
-     com filete — e cada seção tenta não quebrar no meio da página. */
+  /* --- Sumário executivo: 4 números-chave em grade, separados do
+     corpo por hairlines, sem caixas. Resultado carrega o sinal na cor:
+     esmeralda fechado quando positivo, tijolo quando negativo. --- */
+  .imp-sumario{display:grid !important;grid-template-columns:repeat(4,1fr);gap:6mm;
+    padding-bottom:5mm;margin-bottom:8mm;border-bottom:1px solid var(--borda-forte);
+    break-inside:avoid}
+  .imp-sum-valor{font-size:14.5pt;font-weight:700;font-variant-numeric:tabular-nums;
+    letter-spacing:-.01em;line-height:1.2;margin-top:1.4mm;color:var(--texto)}
+  .imp-sum-extra{font-size:8.5pt;color:var(--suave);margin-top:.8mm}
+  .imp-v-pos{color:#12805A}
+  .imp-v-neg{color:#B03A2E}
+
+  /* --- Seções: painéis e blocos de papel viram seções de documento,
+     sem caixa nem sombra; título numerado com filete e respiro. --- */
   .painel{border:none;border-radius:0;box-shadow:none;background:#FFFFFF;
-    padding:0;margin:0 0 7mm;break-inside:avoid}
-  .painel h3{font-size:12pt;border-bottom:1px solid var(--borda-forte);
-    padding-bottom:1.6mm;margin-bottom:3mm}
-  .imp-secao{margin:0 0 7mm;break-inside:avoid}
-  .imp-secao h3{font-size:12pt;font-weight:600;color:var(--texto);
-    border-bottom:1px solid var(--borda-forte);padding-bottom:1.6mm;margin-bottom:3mm}
-  .imp-secao h3 .sub{color:var(--suave);font-weight:400;font-size:9.5pt}
-  .grid2{grid-template-columns:1fr 1fr;gap:8mm;margin-bottom:7mm;break-inside:avoid}
+    padding:0;margin:0 0 8mm}
+  .imp-secao{margin:0 0 8mm}
+  .painel h3,.imp-secao h3{font-size:11pt;font-weight:700;text-transform:uppercase;
+    letter-spacing:.07em;color:var(--texto);
+    border-bottom:1px solid var(--borda-forte);
+    padding-bottom:2mm;margin:0 0 4mm;break-after:avoid}
+  .painel h3 .sub,.imp-secao h3 .sub{text-transform:none;letter-spacing:0;
+    color:var(--suave);font-weight:400;font-size:9pt}
+  .imp-h-num{color:var(--suave);font-weight:600;margin-right:2.5mm}
+  .imp-cap{font-size:8pt;font-weight:600;text-transform:uppercase;
+    letter-spacing:.09em;color:var(--suave);margin:0 0 2.5mm;break-after:avoid}
+  .imp-vazio{font-size:9.5pt;color:var(--suave)}
+  .grid2{grid-template-columns:1fr 1fr;gap:8mm;margin-bottom:8mm}
   .grid2 .painel{margin-bottom:0}
 
-  /* A faixa de extrato mantém os 4 indicadores lado a lado no papel
-     (as media queries de tela a dobrariam em 2×2 nesta largura). */
+  /* A faixa de extrato das demais páginas (Dashboard, Receitas,
+     Despesas) mantém os 4 indicadores lado a lado no papel. */
   .extrato{grid-template-columns:repeat(4,1fr);box-shadow:none;
     break-inside:avoid;margin-bottom:7mm}
   .extrato-item + .extrato-item,
   .extrato-item:nth-child(3){border-left:1px solid var(--borda)}
   .extrato-item:nth-child(n+3){border-top:none}
 
-  /* Tabelas de documento: cabeçalho repetido se a tabela atravessar
-     páginas, linhas íntegras e total com filete forte. */
+  /* --- Tabelas editoriais: rótulos miúdos em caixa-alta, linhas só
+     com hairlines, valores tabulares à direita e total com filete
+     forte. thead repete nas quebras; a linha nunca corta no meio —
+     tabelas longas quebram ENTRE linhas. --- */
+  table{font-size:9.5pt;line-height:1.45}
+  th{font-size:7.5pt;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--suave);background:transparent;
+    border-bottom:1px solid var(--borda-forte);padding:0 2.5mm 1.8mm}
+  td{padding:1.9mm 2.5mm;border-bottom:1px solid #E3E8ED}
+  th:first-child,td:first-child{padding-left:0}
+  th:last-child,td:last-child{padding-right:0}
   thead{display:table-header-group}
   tr{break-inside:avoid}
-  tfoot td{font-weight:700;border-top:1.5px solid var(--borda-forte);border-bottom:none}
+  tfoot td{font-weight:700;color:var(--texto);
+    border-top:1.8px solid var(--texto);border-bottom:none;padding-top:2.2mm}
+  /* Ranking de categorias: posição discreta e a barra fina
+     proporcional à participação no total da seção. */
+  .imp-rk{color:var(--suave);width:7mm}
+  .imp-barra-cel{width:38mm}
+  .imp-barra{display:block;width:34mm;height:1.6mm}
+  .imp-barra-fill{display:block;height:100%;background:#12805A}
 
-  /* Gráficos SVG nítidos e proporcionais à folha. */
-  .grafico-svg{max-height:62mm}
+  /* Gráfico de apoio, reduzido e sóbrio: no papel, número manda. */
+  .grafico-svg{max-height:56mm}
+
+  /* --- Fecho do documento: linha fina + assinatura. --- */
+  .imp-assinatura{margin-top:10mm;break-inside:avoid}
+  .imp-ass-txt{border-top:1px solid var(--borda-forte);padding-top:2.5mm;
+    font-size:8.5pt;color:var(--suave)}
 }
 
 /* Alerta de vencimento no Dashboard: linha de aviso sóbria sobre a
