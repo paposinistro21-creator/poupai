@@ -718,12 +718,101 @@ tbody tr:hover td{background:var(--superficie-2)}
   .topbar-mobile .btn-tema{padding:.45rem .55rem}
 }
 
-/* ---------- Impressão (Relatórios → PDF) ---------- */
+/* ---------- Impressão: o relatório como documento ---------- */
+/* Elementos que só existem no papel (cabeçalho do relatório, tabela de
+   valores do histórico): invisíveis na tela em qualquer tema. */
+.print-only{display:none !important}
+
+/* Folha A4 com margens de documento e rodapé corrido com a assinatura
+   e a numeração de páginas (caixas de margem do @page). */
+@page{
+  size:A4;
+  margin:15mm;
+  @bottom-center{
+    content:"Poupaí — Feito por Lucas Carvalho · Página " counter(page) " de " counter(pages);
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+    font-size:8.5pt;
+    color:#687786;
+  }
+}
+
 @media print{
-  .sidebar,.barra-inferior,.topbar-mobile,.toasts,.btn,#mais,.bot-flut{display:none !important}
+  /* Paleta de papel — vale nos dois temas: quem imprime a partir do
+     tema escuro recebe o mesmo documento branco, sem gastar tinta com
+     fundo chapado. É a direção "extrato impresso" levada ao papel. */
+  :root{
+    --fundo:#FFFFFF; --superficie:#FFFFFF; --superficie-2:#F4F6F8;
+    --borda:#D9DEE4; --borda-forte:#AEB9C4;
+    --texto:#0B1728; --suave:#52616E;
+    --verde:#12805A; --verde-claro:#12805A; --verde-acao:#0E6B49;
+    --verde-acao-hover:#0E6B49; --verde-texto:#0E6B49;
+    --positivo:#12805A; --negativo:#B03A2E; --perigo:#B03A2E;
+    --perigo-suave:#FFFFFF; --ok-suave:#FFFFFF;
+    --aviso-fundo:#FFFFFF; --aviso-texto:#7A5B12;
+    --input-fundo:#FFFFFF; --trilho:#E2E8F0; --barra-cat:#10344A;
+    --grafico-grade:#DFE4E9;
+    --nav-ativa-fundo:transparent; --nav-ativa-texto:#0B1728; --nav-ativa-linha:#0B1728;
+    color-scheme:light;
+  }
+  html,body{background:#FFFFFF !important}
+  /* Formas e fundos fiéis no papel: barras do gráfico, filetes e
+     cabeçalhos de tabela saem como estão definidos, sem o navegador
+     "economizar tinta" por conta própria. */
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+
+  /* O chrome do app não vai para o papel: navegação, assistente,
+     modais, avisos temporários e qualquer controle interativo. */
+  .sidebar,.barra-inferior,.topbar-mobile,.toasts,.bot-flut,#mais,#modal,
+  #banner-local,#auth,.btn,.btn-icone,.no-print{display:none !important}
+  .print-only{display:block !important}
+
+  /* Documento, não tela: largura total da folha, sem respiro de app. */
+  .app{display:block;min-height:0}
+  .conteudo{max-width:none;width:auto;padding:0;margin:0}
   .tabela-wrap{overflow:visible}
-  body{background:#fff}
-  .conteudo{max-width:none;padding:0}
+
+  /* Cabeçalho do documento (só papel): marca à esquerda, título,
+     período, titular e data de geração à direita, filete forte abaixo. */
+  .imp-cabecalho{display:flex !important;align-items:flex-start;gap:4mm;
+    border-bottom:2px solid var(--texto);padding-bottom:4mm;margin-bottom:6mm}
+  .imp-logo{width:11mm;height:11mm;border-radius:2mm;flex:none}
+  .imp-id{flex:1;min-width:0}
+  .imp-marca{font-size:16pt;font-weight:800;letter-spacing:-.01em;line-height:1.1;color:var(--texto)}
+  .imp-marca span{color:var(--verde-texto)}
+  .imp-slogan{font-size:8.5pt;color:var(--suave);margin-top:.6mm}
+  .imp-doc{text-align:right;flex:none}
+  .imp-titulo{font-size:13.5pt;font-weight:700;line-height:1.15;color:var(--texto)}
+  .imp-meta{font-size:9pt;color:var(--suave);margin-top:.8mm}
+
+  /* Painéis viram seções de documento: sem caixa nem sombra, título
+     com filete — e cada seção tenta não quebrar no meio da página. */
+  .painel{border:none;border-radius:0;box-shadow:none;background:#FFFFFF;
+    padding:0;margin:0 0 7mm;break-inside:avoid}
+  .painel h3{font-size:12pt;border-bottom:1px solid var(--borda-forte);
+    padding-bottom:1.6mm;margin-bottom:3mm}
+  .imp-secao{margin:0 0 7mm;break-inside:avoid}
+  .imp-secao h3{font-size:12pt;font-weight:600;color:var(--texto);
+    border-bottom:1px solid var(--borda-forte);padding-bottom:1.6mm;margin-bottom:3mm}
+  .imp-secao h3 .sub{color:var(--suave);font-weight:400;font-size:9.5pt}
+  .grid2{grid-template-columns:1fr 1fr;gap:8mm;margin-bottom:7mm;break-inside:avoid}
+  .grid2 .painel{margin-bottom:0}
+
+  /* A faixa de extrato mantém os 4 indicadores lado a lado no papel
+     (as media queries de tela a dobrariam em 2×2 nesta largura). */
+  .extrato{grid-template-columns:repeat(4,1fr);box-shadow:none;
+    break-inside:avoid;margin-bottom:7mm}
+  .extrato-item + .extrato-item,
+  .extrato-item:nth-child(3){border-left:1px solid var(--borda)}
+  .extrato-item:nth-child(n+3){border-top:none}
+
+  /* Tabelas de documento: cabeçalho repetido se a tabela atravessar
+     páginas, linhas íntegras e total com filete forte. */
+  thead{display:table-header-group}
+  tr{break-inside:avoid}
+  tfoot td{font-weight:700;border-top:1.5px solid var(--borda-forte);border-bottom:none}
+
+  /* Gráficos SVG nítidos e proporcionais à folha. */
+  .grafico-svg{max-height:62mm}
 }
 
 /* Alerta de vencimento no Dashboard: linha de aviso sóbria sobre a
