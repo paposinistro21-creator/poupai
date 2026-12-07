@@ -2248,36 +2248,68 @@
       despesas: C.round2(serie.reduce((a, s) => a + s.despesas, 0)),
       resultado: C.round2(serie.reduce((a, s) => a + s.resultado, 0)),
     };
+    // Sistema de documento do PRINT_DESIGN.md: o impresso é um relatório
+    // editorial (capa-cabeçalho, sumário executivo, seções numeradas,
+    // tabelas ranqueadas), montado só com os números já calculados acima.
+    const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+    const resultadoAno = C.round2(anoRec - anoDes);
+    const classeSinal = (v) => (v < 0 ? "imp-v-neg" : "imp-v-pos");
+    // Tabela ranqueada de categorias (só papel): posição, categoria,
+    // barra fina proporcional à participação, % do total e total — o
+    // mesmo sistema para despesas (03) e receitas (04). A lista já vem
+    // ordenada do maior para o menor (C.porCategoria).
+    const tabCatsImp = (lista) => {
+      const total = C.round2(lista.reduce((a, c) => a + c.total, 0));
+      if (!lista.length || total <= 0) return "";
+      const linhas = lista.map((c, i) => {
+        const pct = (c.total / total) * 100;
+        return `<tr><td class="imp-rk">${i + 1}</td><td>${esc(c.categoria)}</td>` +
+          `<td class="imp-barra-cel"><span class="imp-barra"><span class="imp-barra-fill" style="width:${pct.toFixed(1)}%"></span></span></td>` +
+          `<td class="num">${pct.toFixed(1).replace(".", ",")}%</td><td class="num">${fmt(c.total)}</td></tr>`;
+      }).join("");
+      return `<table><thead><tr><th class="imp-rk">#</th><th>Categoria</th><th>Participação</th><th class="num">% do total</th><th class="num">Total</th></tr></thead><tbody>${linhas}</tbody>` +
+        `<tfoot><tr><td></td><td>Total</td><td></td><td class="num">100,0%</td><td class="num">${fmt(total)}</td></tr></tfoot></table>`;
+    };
 
     $("#pagina").innerHTML = `
     <header class="imp-cabecalho print-only">
-      <img class="imp-logo" src="assets/logo-icon.png" alt="" width="38" height="38">
-      <div class="imp-id">
-        <div class="imp-marca">Poupa<span>í</span></div>
-        <div class="imp-slogan">Seu dinheiro. Seu controle. Sua inteligência.</div>
+      <div class="imp-marca-linha">
+        <img class="imp-logo" src="assets/logo-icon.png" alt="" width="38" height="38">
+        <div class="imp-id">
+          <div class="imp-marca">Poupa<span>í</span></div>
+          <div class="imp-slogan">Seu dinheiro. Seu controle. Sua inteligência.</div>
+        </div>
       </div>
-      <div class="imp-doc">
-        <div class="imp-titulo">Relatório financeiro</div>
-        <div class="imp-meta">Resumo de ${nomeMes(mes.ano, mes.mes)} · Ano de ${hoje.getFullYear()} · Histórico dos últimos 12 meses</div>
-        ${S.profile?.nome ? `<div class="imp-meta">Titular: ${esc(S.profile.nome)}</div>` : ""}
-        <div class="imp-meta">Gerado em ${geradoEm}</div>
+      <h1 class="imp-titulo">Relatório financeiro</h1>
+      <div class="imp-meta-grade">
+        <div class="imp-meta-item"><div class="imp-rotulo">Titular</div><div class="imp-meta-valor">${S.profile?.nome ? esc(S.profile.nome) : "—"}</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Período</div><div class="imp-meta-valor">${cap(nomeMes(mes.ano, mes.mes))}</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Abrangência</div><div class="imp-meta-valor">Ano de ${hoje.getFullYear()} · últimos 12 meses</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Gerado em</div><div class="imp-meta-valor">${geradoEm}</div></div>
       </div>
     </header>
+    <section class="imp-sumario print-only">
+      <div class="imp-sum-item"><div class="imp-rotulo">Receitas do mês</div><div class="imp-sum-valor">${fmt(mes.receitas)}</div><div class="imp-sum-extra">${cap(nomeMes(mes.ano, mes.mes))}</div></div>
+      <div class="imp-sum-item"><div class="imp-rotulo">Despesas do mês</div><div class="imp-sum-valor">${fmt(mes.despesas)}</div><div class="imp-sum-extra">${cap(nomeMes(mes.ano, mes.mes))}</div></div>
+      <div class="imp-sum-item"><div class="imp-rotulo">Resultado do mês</div><div class="imp-sum-valor ${classeSinal(mes.resultado)}">${fmt(mes.resultado)}</div><div class="imp-sum-extra">Receitas − despesas do mês</div></div>
+      <div class="imp-sum-item"><div class="imp-rotulo">Resultado · 12 meses</div><div class="imp-sum-valor ${classeSinal(totSerie.resultado)}">${fmt(totSerie.resultado)}</div><div class="imp-sum-extra">Série dos últimos 12 meses</div></div>
+    </section>
     <h2 class="pagina-titulo no-print">Relatórios</h2>
     <p class="pagina-sub no-print">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
 
-    <div class="extrato" role="group" aria-label="Resumo do mês e do ano">
+    <div class="extrato rel-tela" role="group" aria-label="Resumo do mês e do ano">
       <div class="extrato-item"><div class="rotulo">Receitas do mês</div><div class="valor positivo">${fmt(mes.receitas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
       <div class="extrato-item"><div class="rotulo">Despesas do mês</div><div class="valor negativo">${fmt(mes.despesas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
       <div class="extrato-item"><div class="rotulo">Receitas do ano</div><div class="valor positivo">${fmt(anoRec)}</div><div class="extra">${hoje.getFullYear()}</div></div>
       <div class="extrato-item"><div class="rotulo">Despesas do ano</div><div class="valor negativo">${fmt(anoDes)}</div><div class="extra">${hoje.getFullYear()}</div></div>
     </div>
 
-    <section class="painel"><h3>Histórico mensal <span class="sub">(12 meses)</span></h3>
+    <section class="painel"><h3 class="no-print">Histórico mensal <span class="sub">(12 meses)</span></h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">01</span>Evolução dos últimos 12 meses</h3>
       ${graficoFluxoSVG(serie)}</section>
 
     <section class="imp-secao print-only">
-      <h3>Histórico mensal — valores <span class="sub">(12 meses)</span></h3>
+      <h4 class="imp-cap">Valores mensais</h4>
       <table>
         <thead><tr><th>Mês</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Resultado</th></tr></thead>
         <tbody>${serie.map((s) => `<tr><td>${nomeMes(s.ano, s.mes)}</td><td class="num">${fmt(s.receitas)}</td><td class="num">${fmt(s.despesas)}</td><td class="num">${fmt(s.resultado)}</td></tr>`).join("")}</tbody>
@@ -2285,7 +2317,19 @@
       </table>
     </section>
 
-    <div class="grid2">
+    <section class="imp-secao print-only">
+      <h3 class="imp-h"><span class="imp-h-num">02</span>Receitas × Despesas</h3>
+      <table>
+        <thead><tr><th>Período</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Resultado</th></tr></thead>
+        <tbody>
+          <tr><td>${cap(nomeMes(mes.ano, mes.mes))}</td><td class="num">${fmt(mes.receitas)}</td><td class="num">${fmt(mes.despesas)}</td><td class="num ${classeSinal(mes.resultado)}">${fmt(mes.resultado)}</td></tr>
+          <tr><td>Ano de ${hoje.getFullYear()}</td><td class="num">${fmt(anoRec)}</td><td class="num">${fmt(anoDes)}</td><td class="num ${classeSinal(resultadoAno)}">${fmt(resultadoAno)}</td></tr>
+          <tr><td>Últimos 12 meses</td><td class="num">${fmt(totSerie.receitas)}</td><td class="num">${fmt(totSerie.despesas)}</td><td class="num ${classeSinal(totSerie.resultado)}">${fmt(totSerie.resultado)}</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="grid2 rel-grade-cat">
       <section class="painel"><h3>Despesas por categoria <span class="sub">(mês atual)</span></h3>
         ${catsDes.length ? `<div class="tabela-wrap"><table><thead><tr><th>Categoria</th><th class="num">Total</th></tr></thead><tbody>${catsDes.map((c) => `<tr><td>${esc(c.categoria)}</td><td class="num">${fmt(c.total)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="vazio">Sem despesas no mês. Quando você registrar uma despesa, o resumo por categoria aparece aqui.</div>'}
       </section>
@@ -2294,20 +2338,36 @@
       </section>
     </div>
 
-    <section class="painel"><h3>Cartões</h3>
+    <section class="imp-secao print-only">
+      <h3 class="imp-h"><span class="imp-h-num">03</span>Gastos por categoria <span class="sub">(${nomeMes(mes.ano, mes.mes)})</span></h3>
+      ${tabCatsImp(catsDes) || `<p class="imp-vazio">Sem despesas registradas em ${nomeMes(mes.ano, mes.mes)}.</p>`}
+    </section>
+
+    <section class="imp-secao print-only">
+      <h3 class="imp-h"><span class="imp-h-num">04</span>Receitas por categoria <span class="sub">(${nomeMes(mes.ano, mes.mes)})</span></h3>
+      ${tabCatsImp(catsRec) || `<p class="imp-vazio">Sem receitas registradas em ${nomeMes(mes.ano, mes.mes)}.</p>`}
+    </section>
+
+    <section class="painel"><h3 class="no-print">Cartões</h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">05</span>Cartões</h3>
       ${d.cartoes.length ? `<div class="tabela-wrap"><table><thead><tr><th>Cartão</th><th class="num">Limite</th><th class="num">Usado</th><th class="num">Disponível</th></tr></thead>
       <tbody>${d.cartoes.map((c) => `<tr><td>${esc(c.nome)}</td><td class="num">${fmt(c.limite_total)}</td>
         <td class="num">${fmt(C.totalComprasCartao(d, c.id))}</td><td class="num">${fmt(C.limiteDisponivel(d, c))}</td></tr>`).join("")}</tbody></table></div>`
       : '<div class="vazio">Nenhum cartão cadastrado. Cadastre um na página Cartões para acompanhar limite e fatura aqui.</div>'}
     </section>
 
-    <section class="painel"><h3>Metas</h3>
+    <section class="painel"><h3 class="no-print">Metas</h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">06</span>Metas</h3>
       ${d.metas.length ? `<div class="tabela-wrap"><table><thead><tr><th>Meta</th><th class="num">Objetivo</th><th class="num">Acumulado</th><th class="num">%</th><th>Previsão</th></tr></thead>
       <tbody>${d.metas.map((m) => { const p = C.previsaoConclusaoMeta(d, m); return `<tr><td>${esc(m.nome)}</td>
         <td class="num">${fmt(p.objetivo)}</td><td class="num">${fmt(p.acumulado)}</td>
         <td class="num">${String(p.percentual).replace(".", ",")}%</td><td>${p.data_prevista ? fmtData(p.data_prevista) : "—"}</td></tr>`; }).join("")}</tbody></table></div>`
       : '<div class="vazio">Nenhuma meta cadastrada. Crie uma na página Metas para acompanhar objetivo e previsão aqui.</div>'}
     </section>
+
+    <footer class="imp-assinatura print-only">
+      <div class="imp-ass-txt">Poupaí — Feito por Lucas Carvalho</div>
+    </footer>
 
     <section class="painel no-print"><h3>Exportar</h3>
       <div style="display:flex;gap:.6rem;flex-wrap:wrap">
