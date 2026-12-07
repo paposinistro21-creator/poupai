@@ -2235,10 +2235,36 @@
     const catsDes = C.porCategoria(d.despesas, d.categorias, mes.inicio, mes.fim);
     const catsRec = C.porCategoria(d.receitas, d.categorias, mes.inicio, mes.fim);
     const serie = C.serieMensal(d, 12);
+    // Cabeçalho e tabela de valores que só existem no papel (classes
+    // print-only + regras @media print do styles.css): o relatório
+    // impresso é um documento com período, titular e data de geração —
+    // não um print da tela. Os dados são os mesmos da tela: resumo do
+    // mês/ano atuais e a série de 12 meses já calculada acima.
+    const agoraImp = new Date();
+    const dois = (n) => String(n).padStart(2, "0");
+    const geradoEm = `${dois(agoraImp.getDate())}/${dois(agoraImp.getMonth() + 1)}/${agoraImp.getFullYear()} às ${dois(agoraImp.getHours())}:${dois(agoraImp.getMinutes())}`;
+    const totSerie = {
+      receitas: C.round2(serie.reduce((a, s) => a + s.receitas, 0)),
+      despesas: C.round2(serie.reduce((a, s) => a + s.despesas, 0)),
+      resultado: C.round2(serie.reduce((a, s) => a + s.resultado, 0)),
+    };
 
     $("#pagina").innerHTML = `
-    <h2 class="pagina-titulo">Relatórios</h2>
-    <p class="pagina-sub">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
+    <header class="imp-cabecalho print-only">
+      <img class="imp-logo" src="assets/logo-icon.png" alt="" width="38" height="38">
+      <div class="imp-id">
+        <div class="imp-marca">Poupa<span>í</span></div>
+        <div class="imp-slogan">Seu dinheiro. Seu controle. Sua inteligência.</div>
+      </div>
+      <div class="imp-doc">
+        <div class="imp-titulo">Relatório financeiro</div>
+        <div class="imp-meta">Resumo de ${nomeMes(mes.ano, mes.mes)} · Ano de ${hoje.getFullYear()} · Histórico dos últimos 12 meses</div>
+        ${S.profile?.nome ? `<div class="imp-meta">Titular: ${esc(S.profile.nome)}</div>` : ""}
+        <div class="imp-meta">Gerado em ${geradoEm}</div>
+      </div>
+    </header>
+    <h2 class="pagina-titulo no-print">Relatórios</h2>
+    <p class="pagina-sub no-print">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
 
     <div class="extrato" role="group" aria-label="Resumo do mês e do ano">
       <div class="extrato-item"><div class="rotulo">Receitas do mês</div><div class="valor positivo">${fmt(mes.receitas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
@@ -2249,6 +2275,15 @@
 
     <section class="painel"><h3>Histórico mensal <span class="sub">(12 meses)</span></h3>
       ${graficoFluxoSVG(serie)}</section>
+
+    <section class="imp-secao print-only">
+      <h3>Histórico mensal — valores <span class="sub">(12 meses)</span></h3>
+      <table>
+        <thead><tr><th>Mês</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Resultado</th></tr></thead>
+        <tbody>${serie.map((s) => `<tr><td>${nomeMes(s.ano, s.mes)}</td><td class="num">${fmt(s.receitas)}</td><td class="num">${fmt(s.despesas)}</td><td class="num">${fmt(s.resultado)}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><td>Total do período</td><td class="num">${fmt(totSerie.receitas)}</td><td class="num">${fmt(totSerie.despesas)}</td><td class="num">${fmt(totSerie.resultado)}</td></tr></tfoot>
+      </table>
+    </section>
 
     <div class="grid2">
       <section class="painel"><h3>Despesas por categoria <span class="sub">(mês atual)</span></h3>
@@ -2274,7 +2309,7 @@
       : '<div class="vazio">Nenhuma meta cadastrada. Crie uma na página Metas para acompanhar objetivo e previsão aqui.</div>'}
     </section>
 
-    <section class="painel"><h3>Exportar</h3>
+    <section class="painel no-print"><h3>Exportar</h3>
       <div style="display:flex;gap:.6rem;flex-wrap:wrap">
         <button class="btn btn-verde" id="exp-mov">Movimentações (CSV)</button>
         <button class="btn btn-painel" id="exp-cat">Por categoria (CSV)</button>
