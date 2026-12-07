@@ -1,1 +1,2974 @@
+// ============================================================================
+// Poupaí Web — aplicativo (SPA)
+// Todas as telas funcionam de verdade sobre a camada de dados (js/store.js):
+// Supabase (login + Postgres com RLS) ou modo local (localStorage).
+// Nenhum botão decorativo. Nenhum dado fictício: tudo nasce vazio.
+// ============================================================================
+(function () {
+  "use strict";
 
+  const S = window.GranaStore;
+  const C = window.GranaCalc;
+  const V = window.GranaValid;
+
+  const $ = (sel, raiz = document) => raiz.querySelector(sel);
+  const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const fmtData = (iso) => { if (!iso) return "—"; const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
+  const hojeISO = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD local
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+    "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const nomeMes = (ano, mes) => `${MESES[mes - 1]} de ${ano}`;
+
+  function mensagem(texto, tipo = "ok") {
+    const caixa = $("#toasts");
+    if (!caixa) return;
+    const t = document.createElement("div");
+    t.className = "toast" + (tipo === "erro" ? " erro" : "");
+    t.textContent = texto;
+    caixa.appendChild(t);
+    setTimeout(() => { t.remove(); }, 5000);
+  }
+  // Erros crus de rede/serviço (Supabase, fetch) chegam em inglês técnico.
+  // A interface fala pt-BR: traduz os conhecidos e resume os demais, sem
+  // esconder as mensagens de validação do próprio sistema (já em pt-BR).
+  const ERROS_CONHECIDOS = [
+    [/invalid login credentials/i, "E-mail ou senha incorretos. Confira os dados e tente de novo."],
+    [/email not confirmed/i, "Confirme seu e-mail antes de entrar: o link de confirmação foi enviado no cadastro."],
+    [/already registered|already exists/i, "Este e-mail já tem uma conta. Tente entrar em vez de cadastrar."],
+    [/password should be at least/i, "A senha precisa de pelo menos 6 caracteres."],
+    [/unable to validate email|invalid email/i, "E-mail inválido: confira o endereço digitado."],
+    [/failed to fetch|networkerror|network request failed|load failed/i, "Sem conexão com o servidor. Verifique sua internet e tente de novo."],
+    [/permission denied/i, "Permissão negada ao acessar seus dados. Saia e entre de novo; se persistir, fale com o suporte."],
+    [/jwt|token.+expired|session.+expired|session.+not found/i, "Sua sessão expirou. Entre de novo para continuar."],
+    [/rate limit|too many requests|only request this after/i, "Muitas tentativas em pouco tempo. Aguarde um pouco e tente de novo."],
+    [/timeout|timed out/i, "O servidor demorou para responder. Tente de novo."],
+    [/duplicate key/i, "Esse registro já existe."],
+  ];
+  function traduzirErro(e) {
+    const bruto = (e && e.message) || "";
+    for (const [padrao, texto] of ERROS_CONHECIDOS) if (padrao.test(bruto)) return texto;
+    if (/[áàâãéêíóôõúç]/i.test(bruto)) return bruto; // já é pt-BR do sistema
+    return "Algo deu errado. Tente de novo.";
+  }
+  function tratarErro(e) { mensagem(traduzirErro(e), "erro"); }
+
+  // Foco dos diálogos (modal e folha "Mais"): ao abrir, o foco entra no
+  // diálogo; Esc fecha; ao fechar, o foco volta para quem abriu.
+  let focoAnterior = null;
+  function prepararDialogo(raiz) {
+    focoAnterior = document.activeElement;
+    const alvo = raiz.querySelector("input, select, textarea, button:not([aria-label='Fechar'])") ||
+      raiz.querySelector("button");
+    if (alvo) alvo.focus();
+  }
+  function devolverFoco() {
+    if (focoAnterior && document.contains(focoAnterior)) focoAnterior.focus();
+    focoAnterior = null;
+  }
+
+  // ---------------- Ícones SVG lineares (sem emojis na interface) ----------------
+  const ICONES = {
+    inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    dashboard: '<rect x="3" y="3" width="7.5" height="9" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.5"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.5"/><rect x="3" y="15" width="7.5" height="6" rx="1.5"/>',
+    receitas: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9"/><path d="m8.8 10.8 3.2-3.3 3.2 3.3"/>',
+    despesas: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v9"/><path d="m8.8 13.2 3.2 3.3 3.2-3.3"/>',
+    cartoes: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/>',
+    calendario: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    metas: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+    relatorios: '<path d="M7 20v-6"/><path d="M12 20V5"/><path d="M17 20v-9"/><path d="M3 21h18"/>',
+    granabot: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
+    config: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    lua: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    instalar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    mais: '<path d="M12 5v14M5 12h14"/>',
+    pontos: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    escudo: '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4"/>',
+    enviar: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    carteira: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
+    "seta-cima": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    "seta-baixo": '<path d="m19 12-7 7-7-7"/><path d="M12 5v14"/>',
+    relogio: '<path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    coroa: '<path d="m3 7 4.6 4.2L12 5l4.4 6.2L21 7l-1.7 11.2H4.7L3 7z"/><path d="M5 21h14"/>',
+    chevd: '<path d="m9 18 6-6-6-6"/>',
+    lixeira: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+  };
+  const icone = (nome, tam = 20) =>
+    `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
+  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  // ---------------- Recorrência mensal (v1: cria os lançamentos de verdade) --
+  // Soma N meses a uma data ISO (AAAA-MM-DD) travando no último dia do mês
+  // (ex.: 31/01 + 1 mês -> 28/02 ou 29/02), sem depender de fuso (meio-dia local).
+  function somarMesesISO(iso, meses) {
+    const [a, m, d] = String(iso).split("-").map(Number);
+    const base = new Date(a, m - 1 + meses, 1, 12);
+    const ultimo = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+    base.setDate(Math.min(d, ultimo));
+    return base.toLocaleDateString("sv-SE");
+  }
+
+  // Campos "Repetir mensalmente" reutilizados pelo modal e pelos formulários.
+  let recSeq = 0;
+  function camposRecorrencia() {
+    recSeq++;
+    return `
+    <div class="campo campo-check"><input type="checkbox" class="rec-toggle" id="rec-toggle-${recSeq}"><label for="rec-toggle-${recSeq}">Repetir mensalmente</label></div>
+    <div class="campo rec-qtd" hidden><label>Por quantos meses? (2–24, incluindo este)</label>
+      <input type="number" class="rec-meses" min="2" max="24" step="1" value="12"></div>`;
+  }
+  function ligarToggleRecorrencia(raiz) {
+    const tog = raiz && raiz.querySelector(".rec-toggle");
+    if (!tog) return;
+    const box = raiz.querySelector(".rec-qtd");
+    tog.addEventListener("change", () => { if (box) box.hidden = !tog.checked; });
+  }
+  // 1 = só o lançamento atual; 2–24 = total de lançamentos a criar.
+  function lerRepeticoes(raiz) {
+    const tog = raiz && raiz.querySelector(".rec-toggle");
+    if (!tog || !tog.checked) return 1;
+    const inp = raiz.querySelector(".rec-meses");
+    const qtd = parseInt(inp && inp.value, 10);
+    if (!Number.isInteger(qtd)) return 2;
+    return Math.min(24, Math.max(2, qtd));
+  }
+  // Cria o lançamento original + as repetições futuras (uma por mês), via
+  // Store.insert — sem tabela nem campo novo. Repetições futuras de despesa
+  // nascem pendentes (ainda não foram pagas).
+  async function criarComRepeticoes(tabela, rowBase, qtd) {
+    let criados = 0;
+    for (let i = 0; i < qtd; i++) {
+      const row = { ...rowBase };
+      if (i > 0) {
+        row.data = somarMesesISO(rowBase.data, i);
+        if (row.vencimento) row.vencimento = somarMesesISO(rowBase.vencimento, i);
+        if (tabela === "despesas") row.paga = false;
+      }
+      await S.insert(tabela, row);
+      criados++;
+    }
+    return criados;
+  }
+
+  // Download de arquivo gerado no navegador (backup/exportações).
+  function baixarArquivo(nome, conteudo, tipoMime) {
+    const blob = new Blob([conteudo], { type: tipoMime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ---------------- Tema claro/escuro ----------------
+  const temaAtual = () => (document.documentElement.dataset.tema === "escuro" ? "escuro" : "claro");
+  function aplicarTema(tema, salvarRemoto = true) {
+    document.documentElement.dataset.tema = tema;
+    try { localStorage.setItem("granario_tema_v2", tema); } catch (e) { /* ok */ }
+    const rotulo = tema === "escuro" ? "Tema claro" : "Tema escuro";
+    const ic = tema === "escuro" ? icone("sol", 17) : icone("lua", 17);
+    ["#btn-tema", "#btn-tema-mobile"].forEach((sel) => {
+      const b = $(sel);
+      if (b) b.innerHTML = `${ic}<span>${rotulo}</span>`;
+    });
+    if (salvarRemoto && S.dados) S.saveConfig("tema_v2", tema).catch(() => {});
+  }
+  function alternarTema() { aplicarTema(temaAtual() === "escuro" ? "claro" : "escuro"); }
+
+  // ---------------- Gráficos SVG (dados reais via calc.js) ----------------
+  function graficoFluxoSVG(serie) {
+    const W = 680, H = 250, PL = 8, PB = 26, PT = 10, base = H - PB;
+    const max = Math.max(1, ...serie.flatMap((s) => [s.receitas, s.despesas]));
+    const cw = (W - PL * 2) / Math.max(serie.length, 1);
+    const bw = Math.min(26, cw / 4);
+    const y = (v) => PT + (H - PT - PB) * (1 - v / max);
+    let g = "";
+    [0, 0.5, 1].forEach((f) => {
+      const yy = (PT + (H - PT - PB) * f).toFixed(1);
+      g += `<line x1="${PL}" x2="${W - PL}" y1="${yy}" y2="${yy}" class="svg-grade"/>`;
+    });
+    serie.forEach((s, i) => {
+      const cx = PL + cw * i + cw / 2;
+      const rotulo = `${MESES[s.mes - 1]} de ${s.ano}`;
+      g += `<rect x="${(cx - bw - 3).toFixed(1)}" y="${y(s.receitas).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, base - y(s.receitas)).toFixed(1)}" rx="3" class="svg-barra-rec"><title>Receitas em ${rotulo}: ${fmt(s.receitas)}</title></rect>`;
+      g += `<rect x="${(cx + 3).toFixed(1)}" y="${y(s.despesas).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, base - y(s.despesas)).toFixed(1)}" rx="3" class="svg-barra-des"><title>Despesas em ${rotulo}: ${fmt(s.despesas)}</title></rect>`;
+      g += `<text x="${cx.toFixed(1)}" y="${H - 8}" class="svg-mes">${MESES[s.mes - 1].slice(0, 3)}/${String(s.ano).slice(2)}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Gráfico mensal de receitas e despesas">${g}</svg>
+    <div class="legenda"><span><i class="leg-cor leg-rec"></i>Receitas</span><span><i class="leg-cor leg-des"></i>Despesas</span></div>`;
+  }
+
+  function graficoLinhaSVG(evo) {
+    if (!evo.length) return '<div class="vazio">Sem dados para exibir a evolução.</div>';
+    const W = 680, H = 220, PL = 8, PR = 8, PT = 12, PB = 26, base = H - PB;
+    const vals = evo.map((e) => e.saldo_acumulado);
+    let min = Math.min(0, ...vals), max = Math.max(0, ...vals);
+    if (max === min) max = min + 1;
+    const x = (i) => PL + (W - PL - PR) * (evo.length > 1 ? i / (evo.length - 1) : 0.5);
+    const y = (v) => PT + (H - PT - PB) * (1 - (v - min) / (max - min));
+    const pts = evo.map((e, i) => `${x(i).toFixed(1)},${y(e.saldo_acumulado).toFixed(1)}`).join(" ");
+    // Linha seca, sem área preenchida: gráfico de extrato, não de template.
+    let g = `<polyline points="${pts}" class="linha-evo"/>`;
+    evo.forEach((e, i) => {
+      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(e.saldo_acumulado).toFixed(1)}" r="3" class="ponto-evo"><title>${MESES[e.mes - 1]}/${e.ano}: ${fmt(e.saldo_acumulado)}</title></circle>`;
+      g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="svg-mes">${MESES[e.mes - 1].slice(0, 3)}/${String(e.ano).slice(2)}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Evolução do saldo acumulado">${g}</svg>`;
+  }
+
+  // Evolução Financeira do Dashboard: duas linhas secas sobre a série
+  // mensal real — receitas em verde fechado, despesas em cinza-azulado,
+  // sem área, sem degradê e sem pontos com brilho (regra anti-template
+  // do DESIGN.md). Eixo Y em R$ abreviado, X em meses.
+  function graficoEvolucaoSVG(serie) {
+    const temDados = serie.some((s) => s.receitas > 0 || s.despesas > 0);
+    if (!temDados) return '<div class="vazio">Sem movimentações nos últimos 6 meses. Registre receitas e despesas para ver a evolução aqui.</div>';
+    const W = 680, H = 260, PL = 48, PR = 12, PT = 14, PB = 28, base = H - PB;
+    const maxBruto = Math.max(1, ...serie.flatMap((s) => [s.receitas, s.despesas]));
+    const max = maxBruto * 1.12;
+    const x = (i) => PL + (W - PL - PR) * (serie.length > 1 ? i / (serie.length - 1) : 0.5);
+    const y = (v) => PT + (H - PT - PB) * (1 - v / max);
+    // Catmull-Rom -> Bézier: a linha curva sem inventar pontos.
+    const suave = (vals) => {
+      const pts = vals.map((v, i) => [x(i), y(v)]);
+      if (pts.length < 3) return "M" + pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" L");
+      let dd = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+        const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+        dd += `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+      }
+      return dd;
+    };
+    const fmtK = (v) => {
+      if (v <= 0) return "R$ 0";
+      if (v < 1000) return `R$ ${Math.round(v)}`;
+      return `R$ ${String(Math.round(v / 100) / 10).replace(".", ",").replace(",0", "")}k`;
+    };
+    let g = "";
+    for (let i = 0; i <= 3; i++) {
+      const v = (maxBruto / 3) * i;
+      const yy = y(v);
+      g += `<line x1="${PL}" x2="${W - PR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="svg-grade"/>`;
+      g += `<text x="${PL - 8}" y="${(yy + 4).toFixed(1)}" class="svg-eixo">${fmtK(v)}</text>`;
+    }
+    const caminhoRec = suave(serie.map((s) => s.receitas));
+    g += `<path d="${caminhoRec}" class="linha-rec"/>`;
+    g += `<path d="${suave(serie.map((s) => s.despesas))}" class="linha-des"/>`;
+    serie.forEach((s, i) => {
+      const rotulo = nomeMes(s.ano, s.mes);
+      const ab = MESES[s.mes - 1].slice(0, 3);
+      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(s.receitas).toFixed(1)}" r="2.2" class="ponto-rec"><title>Receitas em ${rotulo}: ${fmt(s.receitas)}</title></circle>`;
+      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(s.despesas).toFixed(1)}" r="2.2" class="ponto-des"><title>Despesas em ${rotulo}: ${fmt(s.despesas)}</title></circle>`;
+      g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="svg-mes">${ab.charAt(0).toUpperCase() + ab.slice(1)}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Evolução financeira: receitas e despesas dos últimos 6 meses">${g}</svg>`;
+  }
+
+  // Donut de categorias de gastos (Dashboard): fatias de porCategoria,
+  // top 5 + "Outros", total real no centro e legenda com percentual
+  // pt-BR calculado da mesma soma — nada estimado.
+  // Paleta do donut: tons fechados e dessaturados da família da tinta
+  // (petróleo, verde fechado, ocre, tijolo, roxo acinzentado, slate) —
+  // nada de cores doces de template. Fixa nos dois temas.
+  const CORES_DONUT = ["#4E7CA1", "#5E927A", "#B08D57", "#A15E5E", "#7A7390", "#64748B"];
+  function graficoDonutSVG(cats, total) {
+    if (!cats.length || total <= 0) return '<div class="vazio">Nenhuma despesa neste período. Quando houver despesas, a distribuição por categoria aparece aqui.</div>';
+    const top = cats.slice(0, 5);
+    const resto = cats.slice(5);
+    const fatias = resto.length
+      ? [...top, { categoria: "Outros", total: C.round2(resto.reduce((a, c) => a + c.total, 0)) }]
+      : top;
+    const R = 54, CIRC = 2 * Math.PI * R;
+    let acc = 0;
+    const circulos = fatias.map((f, i) => {
+      const frac = f.total / total;
+      const len = Math.max(0, frac * CIRC - (fatias.length > 1 ? 2 : 0));
+      const el = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${CORES_DONUT[i]}" stroke-width="13" stroke-dasharray="${len.toFixed(1)} ${(CIRC - len).toFixed(1)}" stroke-dashoffset="${(-acc * CIRC).toFixed(1)}" transform="rotate(-90 70 70)"><title>${esc(f.categoria)}: ${fmt(f.total)}</title></circle>`;
+      acc += frac;
+      return el;
+    }).join("");
+    const pctBR = (v) => `${String(Math.round(v * 10) / 10).replace(".", ",")}%`;
+    return `<div class="donut-flex">
+      <div class="donut-wrap"><svg viewBox="0 0 140 140" class="donut-svg" role="img" aria-label="Despesas por categoria">${circulos}</svg>
+        <div class="donut-centro"><b>${fmt(total)}</b><span>Total de Despesas</span></div></div>
+      <ul class="donut-legenda">${fatias.map((f, i) => `<li><i class="leg-cor" style="background:${CORES_DONUT[i]}"></i><span class="donut-nome">${esc(f.categoria)}</span><span class="donut-pct">${pctBR((f.total / total) * 100)}</span></li>`).join("")}</ul>
+    </div>`;
+  }
+
+  // Rótulo relativo do dia de uma movimentação (Hoje/Ontem/data) — a
+  // base de dados guarda só a data, então nenhum horário é inventado.
+  function rotuloDia(iso) {
+    if (iso === hojeISO()) return "Hoje";
+    const ontem = new Date();
+    ontem.setDate(ontem.getDate() - 1);
+    if (iso === ontem.toLocaleDateString("sv-SE")) return "Ontem";
+    return fmtData(iso);
+  }
+
+  // Enquanto o formulário salva, o botão de envio fica desabilitado: toque
+  // duplo no celular não duplica lançamento. Libera ao fim — no sucesso a
+  // página costuma re-renderizar (o botão some); no erro, ele volta para
+  // uma nova tentativa com os dados intactos.
+  function ocuparBotao(form) {
+    const btn = form && form.querySelector('button[type="submit"]');
+    if (!btn || btn.disabled) return () => {};
+    btn.disabled = true;
+    return () => { if (document.contains(btn)) btn.disabled = false; };
+  }
+
+  // ---------------- Modal: nova movimentação (reusa store + validações) ----------------
+  let resolverConfirmacao = null;
+  function fecharModal() {
+    // Esc/fundo com uma confirmação aberta = cancelar (resolve false).
+    if (resolverConfirmacao) { const r = resolverConfirmacao; resolverConfirmacao = null; r(false); }
+    const m = $("#modal"); if (m) m.innerHTML = ""; devolverFoco();
+  }
+
+  // Diálogo próprio de confirmação para ações destrutivas — substitui o
+  // confirm() nativo do navegador, que não pertence ao produto. Mesmo
+  // sistema dos demais diálogos: scrim, foco que entra (no "Cancelar",
+  // a opção segura), Esc cancela e o foco volta para quem abriu.
+  function encerrarConfirmacao(valor) {
+    const r = resolverConfirmacao; resolverConfirmacao = null;
+    fecharModal();
+    if (r) r(valor);
+  }
+  function confirmarAcao(titulo, texto, rotulo) {
+    return new Promise((resolve) => {
+      const modal = $("#modal");
+      if (!modal) { resolve(false); return; }
+      resolverConfirmacao = resolve;
+      modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card confirm-card" role="alertdialog" aria-modal="true" aria-label="${esc(titulo)}">
+      <div class="modal-cab"><h3>${esc(titulo)}</h3></div>
+      <p class="confirm-txt">${esc(texto)}</p>
+      <div class="form-acoes">
+        <button class="btn btn-painel" type="button" id="conf-cancelar">Cancelar</button>
+        <button class="btn btn-destrutivo" type="button" id="conf-ok">${esc(rotulo)}</button>
+      </div>
+    </div></div>`;
+      $("#conf-cancelar").addEventListener("click", () => encerrarConfirmacao(false));
+      $("#conf-ok").addEventListener("click", () => encerrarConfirmacao(true));
+      const fundo = $(".modal-fundo", modal);
+      if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) encerrarConfirmacao(false); });
+      prepararDialogo(modal);
+    });
+  }
+
+  function abrirNovaMovimentacao() {
+    const modal = $("#modal");
+    if (!modal) return;
+    let tipo = "despesa";
+    const campos = () => `
+      <div class="segmento" role="tablist" aria-label="Tipo de movimentação">
+        <button type="button" data-tipo="receita" class="${tipo === "receita" ? "ativo" : ""}">Receita</button>
+        <button type="button" data-tipo="despesa" class="${tipo === "despesa" ? "ativo" : ""}">Despesa</button>
+      </div>
+      <form id="form-mov">
+        <div class="form-grade" style="margin-top:1rem">
+          <div class="campo"><label>Descrição *</label><input name="descricao" required placeholder="Ex.: Salário, aluguel..."></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required></div>
+          <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias(tipo)}</select></div>
+          <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
+          ${tipo === "despesa" ? `<div class="campo"><label>Vencimento</label><input name="vencimento" type="date"></div>
+          <div class="campo campo-check"><input type="checkbox" name="paga" id="mov-paga"><label for="mov-paga">Já está paga</label></div>` : ""}
+          ${camposRecorrencia()}
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">Salvar ${tipo}</button>
+          <button class="btn btn-painel" type="button" id="mov-cancelar">Cancelar</button>
+        </div>
+      </form>`;
+    function bind() {
+      $$("[data-tipo]", modal).forEach((b) => b.addEventListener("click", () => {
+        tipo = b.dataset.tipo;
+        $("#mov-corpo").innerHTML = campos();
+        bind();
+        const ativo = modal.querySelector("[data-tipo].ativo");
+        if (ativo) ativo.focus();
+      }));
+      const fechar = $("#mov-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+      const cancelar = $("#mov-cancelar"); if (cancelar) cancelar.addEventListener("click", fecharModal);
+      const fundo = $(".modal-fundo", modal);
+      if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+      ligarToggleRecorrencia($("#form-mov"));
+      $("#form-mov").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const liberar = ocuparBotao(ev.target);
+        const fd = new FormData(ev.target);
+        try {
+          const qtd = lerRepeticoes(ev.target);
+          if (tipo === "receita") {
+            const n = await criarComRepeticoes("receitas", {
+              descricao: V.texto(fd.get("descricao")), valor: V.valor(fd.get("valor")),
+              categoria_id: fd.get("categoria_id") || null, data: V.data(fd.get("data")),
+              recorrente: qtd > 1, periodicidade: qtd > 1 ? "mensal" : "", observacoes: "",
+            }, qtd);
+            mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Receita adicionada.");
+          } else {
+            const n = await criarComRepeticoes("despesas", {
+              descricao: V.texto(fd.get("descricao")), valor: V.valor(fd.get("valor")),
+              categoria_id: fd.get("categoria_id") || null, data: V.data(fd.get("data")),
+              vencimento: fd.get("vencimento") ? V.data(fd.get("vencimento"), "vencimento") : null,
+              tipo: "variavel", paga: fd.get("paga") === "on",
+              recorrente: qtd > 1, periodicidade: qtd > 1 ? "mensal" : "", observacoes: "",
+            }, qtd);
+            mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Despesa adicionada.");
+          }
+          fecharModal();
+          navegar(paginaAtual);
+        } catch (e) { tratarErro(e); } finally { liberar(); }
+      });
+    }
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Nova movimentação">
+      <div class="modal-cab"><h3>Nova movimentação</h3>
+        <button class="btn-icone" id="mov-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div id="mov-corpo">${campos()}</div>
+    </div></div>`;
+    bind();
+    prepararDialogo(modal);
+  }
+
+  const nomeCategoria = (id) => {
+    const c = (S.dados?.categorias || []).find((x) => x.id === id);
+    return c ? c.nome : "Sem categoria";
+  };
+  const opcoesCategorias = (tipo, selecionada) =>
+    (S.dados.categorias || [])
+      .filter((c) => c.tipo === tipo || c.tipo === "ambos")
+      .map((c) => `<option value="${c.id}" ${c.id === selecionada ? "selected" : ""}>${esc(c.nome)}</option>`)
+      .join("");
+
+  // ---------------- Navegação ----------------
+  const PAGINAS = [
+    ["dashboard", "dashboard", "Dashboard"],
+    ["receitas", "receitas", "Receitas"], ["despesas", "despesas", "Despesas"],
+    ["cartoes", "cartoes", "Cartões"], ["metas", "metas", "Metas"],
+    ["relatorios", "relatorios", "Relatórios"],
+    ["config", "config", "Configurações"],
+  ];
+  let paginaAtual = "dashboard";
+
+  // Barra inferior mobile: destinos principais + "Mais" com os demais.
+  // A antiga página "Início" (vitrine comercial) não faz parte da área
+  // logada: quem entra cai direto no Dashboard (ver navegar/entrarNoApp).
+  // O PoupaBot também não é mais página: virou assistente flutuante,
+  // presente em todas as telas (ver montarBotFlutuante).
+  const ROTAS_BARRA = ["dashboard", "despesas", "receitas"];
+  const ROTAS_MAIS = ["cartoes", "metas", "relatorios", "config"];
+  const infoPagina = (id) => PAGINAS.find((p) => p[0] === id);
+
+  function montarNav() {
+    const html = PAGINAS.map(([id, ic, nome]) =>
+      `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}">
+         <span class="ic">${icone(ic, 20)}</span>${nome}<span class="nav-chev">${icone("chevd", 16)}</span></button>`).join("");
+    $("#nav-lateral").innerHTML = html;
+    const barra = $("#nav-inferior");
+    if (barra) {
+      barra.innerHTML = ROTAS_BARRA.map((id) => {
+        const [, ic, nome] = infoPagina(id);
+        return `<button class="tab-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" type="button">${icone(ic, 22)}<span>${nome}</span></button>`;
+      }).join("") +
+        `<button class="tab-item ${ROTAS_MAIS.includes(paginaAtual) ? "ativa" : ""}" id="tab-mais" type="button" aria-haspopup="dialog">${icone("pontos", 22)}<span>Mais</span></button>`;
+    }
+    $$("[data-pagina]").forEach((b) =>
+      b.addEventListener("click", () => navegar(b.dataset.pagina)));
+    const mais = $("#tab-mais");
+    if (mais) mais.addEventListener("click", abrirMais);
+  }
+
+  // ---------------- Folha "Mais" (demais destinos no celular) ----------------
+  function fecharMais() { const m = $("#mais"); if (m) m.innerHTML = ""; devolverFoco(); }
+
+  function abrirMais() {
+    const caixa = $("#mais");
+    if (!caixa) return;
+    const itens = ROTAS_MAIS.map((id) => {
+      const [, ic, nome] = infoPagina(id);
+      return `<button class="sheet-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" type="button">${icone(ic, 21)}<span>${nome}</span></button>`;
+    }).join("");
+    // "Instalar o Poupaí": entrada permanente da experiência PWA —
+    // some quando o app já roda instalado/standalone.
+    const instalar = appInstalado() ? "" :
+      `<button class="sheet-item" id="sheet-instalar" type="button">${icone("instalar", 21)}<span>Instalar o Poupaí</span></button>`;
+    // "Sair" só existe no modo Supabase — é a mesma visibilidade do #btn-sair
+    // da sidebar, e o clique reaproveita o handler dele (nada duplicado).
+    const sair = S.modo === "supabase"
+      ? `<button class="sheet-item" id="sheet-sair" type="button">${icone("sair", 21)}<span>Sair da conta</span></button>` : "";
+    caixa.innerHTML = `
+    <div class="sheet-fundo"><div class="sheet-card" role="dialog" aria-modal="true" aria-label="Mais opções">
+      <div class="sheet-pega" aria-hidden="true"></div>
+      ${itens}${instalar}${sair}
+      <button class="sheet-item sheet-cancelar" id="sheet-fechar" type="button">${icone("x", 21)}<span>Cancelar</span></button>
+      <div class="sheet-rodape"><span>Poupaí v2.1</span><span>Feito por Lucas Carvalho</span></div>
+    </div></div>`;
+    const fundo = $(".sheet-fundo", caixa);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharMais(); });
+    $$("[data-pagina]", caixa).forEach((b) =>
+      b.addEventListener("click", () => { fecharMais(); navegar(b.dataset.pagina); }));
+    $("#sheet-fechar").addEventListener("click", fecharMais);
+    const btnSheetInstalar = $("#sheet-instalar");
+    if (btnSheetInstalar) btnSheetInstalar.addEventListener("click", () => { fecharMais(); abrirInstalacao(); });
+    const btnSair = $("#sheet-sair");
+    if (btnSair) btnSair.addEventListener("click", () => {
+      fecharMais();
+      const original = $("#btn-sair");
+      if (original) original.click();
+    });
+    prepararDialogo(caixa);
+  }
+
+  // Esc fecha o diálogo que estiver aberto (modal por cima da folha;
+  // o painel da PoupaBot é a camada mais baixa das três).
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    const modal = $("#modal"), mais = $("#mais");
+    if (modal && modal.innerHTML) fecharModal();
+    else if (mais && mais.innerHTML) fecharMais();
+    else if (botAberto) fecharBot();
+  });
+
+  function navegar(pagina) {
+    fecharMais();
+    // Redirecionamento legado: a página "inicio" era a vitrine comercial
+    // (hero + planos) e saiu da área logada. Qualquer chamada antiga —
+    // link interno, estado restaurado ou atalho — cai no Dashboard.
+    if (pagina === "inicio") pagina = "dashboard";
+    // O PoupaBot não é mais uma página: quem chama a rota antiga cai no
+    // Dashboard COM o painel flutuante aberto (é o que qualquer atalho
+    // interno para o assistente espera encontrar).
+    let abrirBotDepois = false;
+    if (pagina === "granabot") { pagina = "dashboard"; abrirBotDepois = true; }
+    paginaAtual = pagina;
+    // Classe de página: a tela de Receitas tem precisão própria de tokens
+    // no tema claro (fundo/bordas slate — ver styles.css). As demais
+    // páginas removem a classe ao navegar.
+    document.body.classList.toggle("pg-receitas", pagina === "receitas");
+    montarNav();
+    const render = {
+      inicio: renderInicio, dashboard: renderDashboard, receitas: renderReceitas,
+      despesas: renderDespesas, cartoes: renderCartoes, metas: renderMetas,
+      relatorios: renderRelatorios, config: renderConfig,
+    }[pagina];
+    render();
+    window.scrollTo({ top: 0 });
+    if (abrirBotDepois) abrirBot();
+  }
+
+  // ---------------- Tela de autenticação (modo Supabase) ----------------
+  function renderAuth(modo = "entrar") {
+    encerrarCarregamento();
+    const auth = $("#auth");
+    $("#app").hidden = true;
+    // Sem sessão não há assistente: painel recolhido e widget oculto.
+    fecharBot();
+    const botFlut = $("#bot-flut");
+    if (botFlut) botFlut.hidden = true;
+    auth.innerHTML = `
+    <div class="auth-wrap"><div class="auth-card">
+      <div class="logo auth-logo">
+        <img class="logo-img grande" src="assets/logo-icon.png" alt="Poupaí" width="58" height="58">
+        <div><h1 class="auth-nome">Poupa<span>í</span></h1>
+        <small class="auth-slogan">Seu dinheiro. Seu controle. Sua <span class="slogan-destaque">inteligência</span>.</small></div>
+      </div>
+      <h2>${modo === "entrar" ? "Entrar na sua conta" : "Criar sua conta"}</h2>
+      <p>${modo === "entrar" ? "Acesse suas finanças de qualquer lugar." : "Grátis no plano Essencial. Seus dados ficam só seus (RLS no Supabase)."}</p>
+      <div id="auth-msg" class="msg"></div>
+      <form id="form-auth">
+        ${modo === "cadastrar" ? `<div class="campo"><label>Seu nome</label>
+          <input name="nome" required autocomplete="name" placeholder="Ex.: Maria Silva"></div>` : ""}
+        <div class="campo"><label>E-mail</label>
+          <input name="email" type="email" required autocomplete="email" placeholder="voce@exemplo.com"></div>
+        <div class="campo"><label>Senha</label>
+          <input name="senha" type="password" required minlength="6" autocomplete="${modo === "entrar" ? "current-password" : "new-password"}" placeholder="Mínimo de 6 caracteres"></div>
+        <button class="btn btn-verde" style="width:100%;justify-content:center" type="submit">
+          ${modo === "entrar" ? "Entrar" : "Criar conta"}</button>
+      </form>
+      <div class="auth-alt">${modo === "entrar"
+        ? `Ainda não tem conta? <button id="auth-trocar">Cadastre-se</button>`
+        : `Já tem conta? <button id="auth-trocar">Entrar</button>`}</div>
+      <div class="onda" aria-hidden="true"></div>
+    </div></div>`;
+    $("#auth-trocar").addEventListener("click", () => renderAuth(modo === "entrar" ? "cadastrar" : "entrar"));
+    $("#form-auth").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      const am = $("#auth-msg");
+      try {
+        if (modo === "entrar") {
+          await S.signIn(fd.get("email"), fd.get("senha"));
+        } else {
+          const r = await S.signUp(fd.get("nome"), fd.get("email"), fd.get("senha"));
+          if (r.precisaConfirmarEmail) {
+            am.textContent = "Conta criada! Confirme pelo e-mail que o Supabase enviou e depois entre.";
+            am.className = "msg ok";
+            return;
+          }
+        }
+        auth.innerHTML = "";
+        entrarNoApp();
+      } catch (e) {
+        am.textContent = traduzirErro(e);
+        am.className = "msg erro";
+      } finally { liberar(); }
+    });
+  }
+
+  // ---------------- Início (landing + planos + interesse) ----------------
+  const PLANOS = [
+    { id: "essencial", nome: "Essencial", preco: 0, itens: ["Receitas e despesas ilimitadas", "Dashboard completo", "Categorias personalizadas", "1 cartão de crédito"] },
+    { id: "pro", nome: "Pro", preco: 19.9, destaque: true, itens: ["Tudo do Essencial", "Cartões e parcelas ilimitados", "Metas com previsão de conclusão", "Relatórios completos + CSV", "PoupaBot ilimitada"] },
+    { id: "premium", nome: "Premium", preco: 39.9, itens: ["Tudo do Pro", "Relatório anual avançado", "Backup prioritário", "Suporte prioritário"] },
+  ];
+
+  function renderInicio() {
+    const planoAtual = S.profile?.plano || "essencial";
+    $("#pagina").innerHTML = `
+    <section class="hero">
+      <div class="hero-marca">
+        <img class="logo-img grande" src="assets/logo-icon.png" alt="Poupaí" width="52" height="52">
+        <span class="hero-wordmark">Poupa<span class="marca-rio">í</span></span>
+      </div>
+      <h2>Seu dinheiro. Seu controle. Sua <span class="destaque">inteligência</span>.</h2>
+      <p>Organize receitas, despesas, cartões e metas em um só lugar, com um assistente que responde a partir dos seus dados reais.</p>
+      <div class="acoes">
+        <button class="btn btn-verde" id="hero-usar">Começar a usar</button>
+        <button class="btn btn-contorno" id="hero-bot">Conhecer a PoupaBot</button>
+      </div>
+      <div class="onda" aria-hidden="true"></div>
+    </section>
+
+    <div class="recursos">
+      <div class="recurso"><span class="recurso-ic">${icone("granabot", 22)}</span><div><h4>PoupaBot</h4><p>Pergunte "quanto gastei este mês?" e receba a resposta calculada dos seus dados reais — nunca inventada.</p></div></div>
+      <div class="recurso"><span class="recurso-ic">${icone("relatorios", 22)}</span><div><h4>Dashboard</h4><p>Saldo, receitas, despesas, gráficos por categoria e evolução do patrimônio num relance.</p></div></div>
+      <div class="recurso"><span class="recurso-ic">${icone("metas", 22)}</span><div><h4>Metas</h4><p>Defina objetivos, registre depósitos e veja a previsão de conclusão pelo seu ritmo.</p></div></div>
+      <div class="recurso"><span class="recurso-ic">${icone("escudo", 22)}</span><div><h4>Privacidade</h4><p>Cada cliente só enxerga os próprios dados. Nunca pedimos senha de banco nem número completo de cartão.</p></div></div>
+    </div>
+
+    <section class="painel">
+      <h3>Planos <span class="sub">— assinatura mensal, cancele quando quiser</span></h3>
+      <div class="planos">
+        ${PLANOS.map((pl) => `
+        <div class="plano ${pl.destaque ? "destaque" : ""}">
+          ${pl.destaque ? '<span class="selo">Mais popular</span>' : ""}
+          <h4>${pl.nome}</h4>
+          <div class="preco">${pl.preco === 0 ? "Grátis" : fmt(pl.preco) + "<small>/mês</small>"}</div>
+          <ul>${pl.itens.map((i) => `<li>${i}</li>`).join("")}</ul>
+          ${planoAtual === pl.id
+            ? '<span class="tag tag-paga">Seu plano atual</span>'
+            : `<button class="btn ${pl.destaque ? "btn-verde" : "btn-painel"} btn-pequeno" data-interesse="${pl.id}">Quero este plano</button>`}
+        </div>`).join("")}
+      </div>
+      <p class="texto-nota" style="margin-top:1rem">Por enquanto, o cadastro abaixo registra o seu interesse e garante a sua vaga — nenhuma cobrança é feita.</p>
+    </section>
+
+    <section class="painel">
+      <h3>Cadastro de interesse</h3>
+      <form id="form-interesse">
+        <div class="form-grade">
+          <div class="campo"><label>Nome</label><input name="nome" required placeholder="Seu nome"></div>
+          <div class="campo"><label>E-mail</label><input name="email" type="email" required placeholder="voce@exemplo.com"></div>
+          <div class="campo"><label>Plano desejado</label>
+            <select name="plano">${PLANOS.map((pl) => `<option value="${pl.id}" ${pl.id === "pro" ? "selected" : ""}>${pl.nome}</option>`).join("")}</select></div>
+        </div>
+        <div class="form-acoes"><button class="btn btn-verde" type="submit">Registrar meu interesse</button></div>
+      </form>
+    </section>
+
+    <footer class="landing-rodape">Poupaí — Feito por Lucas Carvalho</footer>`;
+
+    $("#hero-usar").addEventListener("click", () => navegar("dashboard"));
+    $("#hero-bot").addEventListener("click", () => navegar("granabot"));
+    $$("[data-interesse]").forEach((b) => b.addEventListener("click", () => {
+      const sel = $("#form-interesse select[name=plano]");
+      if (sel) { sel.value = b.dataset.interesse; sel.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    }));
+    $("#form-interesse").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        await S.addInteresse({
+          nome: V.texto(fd.get("nome"), "nome"),
+          email: V.texto(fd.get("email"), "e-mail"),
+          plano: fd.get("plano"),
+        });
+        ev.target.reset();
+        mensagem("Interesse registrado! Obrigado — você entrou para a lista de lançamento do Poupaí.");
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+  }
+
+  // ---------------- Dashboard ----------------
+  let dashPeriodo = "mes"; // mes | anterior | 3meses | ano
+
+  function renderDashboard() {
+    const d = S.dados;
+    const hoje = new Date();
+    let inicio, fim, rotuloPeriodo;
+    if (dashPeriodo === "anterior") {
+      const ant = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+      const p = C.periodoMes(ant.getFullYear(), ant.getMonth() + 1);
+      ({ inicio, fim } = p); rotuloPeriodo = nomeMes(ant.getFullYear(), ant.getMonth() + 1);
+    } else if (dashPeriodo === "3meses") {
+      const ini = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
+      inicio = ini.toLocaleDateString("sv-SE");
+      fim = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1).fim;
+      rotuloPeriodo = "últimos 3 meses";
+    } else if (dashPeriodo === "ano") {
+      inicio = `${hoje.getFullYear()}-01-01`; fim = `${hoje.getFullYear()}-12-31`;
+      rotuloPeriodo = `ano de ${hoje.getFullYear()}`;
+    } else {
+      const p = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+      ({ inicio, fim } = p); rotuloPeriodo = nomeMes(hoje.getFullYear(), hoje.getMonth() + 1);
+    }
+
+    const rec = C.totalReceitas(d.receitas, inicio, fim);
+    const des = C.totalDespesas(d.despesas, inicio, fim);
+    const resultado = C.round2(rec - des);
+    const saldo = C.saldoAtual(d);
+    const comp = C.comparacaoMeses(d);
+    const vencer = C.contasAVencer(d, 30).slice(0, 6);
+    // Alerta de vencimento: pendentes vencidas ou vencendo em até 3 dias.
+    const hojeStr = hoje.toLocaleDateString("sv-SE");
+    const limite3Str = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 3)
+      .toLocaleDateString("sv-SE");
+    const urgentes = d.despesas.filter((x) => !x.paga && x.vencimento && x.vencimento <= limite3Str);
+    const nVencidas = urgentes.filter((x) => x.vencimento < hojeStr).length;
+    const nVencendo = urgentes.length - nVencidas;
+    const totalUrgentes = C.round2(urgentes.reduce((a, x) => a + Number(x.valor || 0), 0));
+    const textoAlerta = [
+      nVencidas ? `${nVencidas} despesa${nVencidas > 1 ? "s" : ""} vencida${nVencidas > 1 ? "s" : ""}` : "",
+      nVencendo ? `${nVencendo} vencendo nos próximos 3 dias` : "",
+    ].filter(Boolean).join(" · ");
+    const movs = C.ultimasMovimentacoes(d, 10);
+    const metas = d.metas.slice(0, 4).map((m) => C.progressoMeta(d, m));
+    // Resumo de cartões: mesmos cálculos da página de Cartões (GranaCalc) —
+    // fatura estimada do mês = parcelas das compras do mês corrente.
+    const pMesAtual = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+    const cartoesResumo = d.cartoes.map((cartao) => {
+      const usado = C.totalComprasCartao(d, cartao.id);
+      const disp = C.limiteDisponivel(d, cartao);
+      const fatura = C.round2(d.compras_cartao
+        .filter((c) => c.cartao_id === cartao.id && c.data_compra >= pMesAtual.inicio && c.data_compra <= pMesAtual.fim)
+        .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0));
+      const pct = Number(cartao.limite_total) > 0
+        ? Math.min(100, Math.round((usado / Number(cartao.limite_total)) * 1000) / 10) : 0;
+      return { cartao, usado, disp, fatura, pct };
+    });
+    const faturaCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.fatura, 0));
+    const usadoCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.usado, 0));
+    const dispCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.disp, 0));
+    const limiteCartoes = C.round2(cartoesResumo.reduce((a, x) => a + Number(x.cartao.limite_total), 0));
+    const cats = C.porCategoria(d.despesas, d.categorias, inicio, fim);
+    const serie = C.serieMensal(d, 6);
+    const evo = C.evolucaoPatrimonio(d, 12);
+    const primeiroNome = (S.profile?.nome || "").trim().split(" ")[0];
+    const dataExtenso = new Intl.DateTimeFormat("pt-BR",
+      { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(hoje);
+    // Variações da faixa de indicadores: sempre de cálculo real. Saldo compara o
+    // patrimônio acumulado no fim do mês anterior com o atual
+    // (evolucaoPatrimonio); receitas/despesas/resultado usam
+    // comparacaoMeses. Sem base (mês anterior zerado) => null => o card
+    // mostra o estado neutro, nunca um percentual inventado.
+    const evo2 = C.evolucaoPatrimonio(d, 2);
+    const varSaldo = evo2.length >= 2 && evo2[0].saldo_acumulado !== 0
+      ? Math.round(((evo2[1].saldo_acumulado - evo2[0].saldo_acumulado) / Math.abs(evo2[0].saldo_acumulado)) * 1000) / 10 : null;
+    const varResultado = comp.anterior.resultado !== 0
+      ? Math.round(((comp.atual.resultado - comp.anterior.resultado) / Math.abs(comp.anterior.resultado)) * 1000) / 10 : null;
+    // Exibição em 1 casa decimal (o cálculo bruto de comparacaoMeses pode
+    // trazer mais casas; o arredondamento é só da apresentação).
+    const fmtVar = (v) => {
+      const r = Math.round(v * 10) / 10;
+      return `${r >= 0 ? "↑" : "↓"} ${r >= 0 ? "+" : "−"}${String(Math.abs(r)).replace(".", ",")}%`;
+    };
+    // Linha de contexto da faixa de extrato: a variação real, seca e
+    // pequena sob o valor — sem selo, sem card, sem percentual inventado.
+    const varExtra = (v, bomSePositivo = true) => v === null
+      ? "sem base de comparação no mês anterior"
+      : `<span class="${(v >= 0) === bomSePositivo ? "positivo" : "negativo"}">${fmtVar(v)}</span> vs. mês anterior`;
+    const varExtraPeriodo = `em ${rotuloPeriodo}`;
+    const rotuloMesOuPeriodo = (base) => dashPeriodo === "mes" ? `${base} do Mês` : `${base} do Período`;
+    const temSerie = serie.some((s) => s.receitas > 0 || s.despesas > 0);
+
+    $("#pagina").innerHTML = `
+    <div class="dash-cab">
+      <div>
+        <h2>Olá${primeiroNome ? ", " + esc(primeiroNome) : ""}!</h2>
+        <p class="dash-sub">Aqui está um resumo da sua vida financeira.</p>
+        <p class="data">${dataExtenso} · período: ${rotuloPeriodo}</p>
+      </div>
+      <div class="dash-acoes">
+        <div class="campo"><label>Período</label>
+          <select id="dash-periodo">
+            <option value="mes" ${dashPeriodo === "mes" ? "selected" : ""}>Mês atual</option>
+            <option value="anterior" ${dashPeriodo === "anterior" ? "selected" : ""}>Mês anterior</option>
+            <option value="3meses" ${dashPeriodo === "3meses" ? "selected" : ""}>Últimos 3 meses</option>
+            <option value="ano" ${dashPeriodo === "ano" ? "selected" : ""}>Este ano</option>
+          </select></div>
+        <button class="btn btn-verde" id="dash-nova">${icone("mais", 16)} Nova movimentação</button>
+      </div>
+    </div>
+
+    ${urgentes.length ? `<button class="alerta-venc" id="dash-alerta" type="button">
+      <span class="alerta-venc-ic">${icone("despesas", 19)}</span>
+      <span class="alerta-venc-txt"><b>Atenção aos vencimentos:</b> ${esc(textoAlerta)} — total pendente de <b>${fmt(totalUrgentes)}</b>.</span>
+      <span class="alerta-venc-ir">Ver despesas →</span>
+    </button>` : ""}
+
+    ${bannerFaturaHTML()}
+
+    <section class="extrato" role="group" aria-label="Indicadores financeiros">
+      <div class="extrato-item" data-kpi="saldo"><div class="rotulo">Saldo Total</div>
+        <div class="valor">${fmt(saldo)}</div>
+        <div class="extra">${varExtra(varSaldo)}</div></div>
+      <div class="extrato-item" data-kpi="receitas"><div class="rotulo">${rotuloMesOuPeriodo("Receitas")}</div>
+        <div class="valor positivo">${fmt(rec)}</div>
+        <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_receitas_pct) : varExtraPeriodo}</div></div>
+      <div class="extrato-item" data-kpi="despesas"><div class="rotulo">${rotuloMesOuPeriodo("Despesas")}</div>
+        <div class="valor negativo">${fmt(des)}</div>
+        <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_despesas_pct, false) : varExtraPeriodo}</div></div>
+      <div class="extrato-item" data-kpi="resultado"><div class="rotulo">${rotuloMesOuPeriodo("Saldo")}</div>
+        <div class="valor ${resultado >= 0 ? "positivo" : "negativo"}">${fmt(resultado)}</div>
+        <div class="extra">${dashPeriodo === "mes" ? varExtra(varResultado) : varExtraPeriodo}</div></div>
+    </section>
+
+    <div class="grid-evo">
+      <section class="painel">
+        <div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Evolução Financeira</h3>
+          ${temSerie ? '<div class="legenda-inline"><span><i class="leg-cor leg-rec"></i>Receitas</span><span><i class="leg-cor" style="background:var(--suave)"></i>Despesas</span></div>' : ""}</div>
+        ${graficoEvolucaoSVG(serie)}</section>
+      <section class="painel">
+        <div class="painel-cab"><h3 class="painel-tit">${icone("despesas", 18)} Despesas por Categoria</h3></div>
+        ${graficoDonutSVG(cats, des)}</section>
+    </div>
+
+    <section class="painel"><h3>Evolução do patrimônio <span class="sub">(saldo acumulado, 12 meses)</span></h3>
+      ${graficoLinhaSVG(evo)}</section>
+
+    <div class="grid2">
+      <section class="painel">
+        <div class="painel-cab"><h3 class="painel-tit">${icone("relogio", 18)} Últimas Movimentações</h3>
+          ${movs.length ? '<button class="btn-link" id="dash-ver-todas" type="button">Ver todas →</button>' : ""}</div>
+        ${movs.length ? `<div class="mov-lista">${movs.slice(0, 6).map((m) => `
+          <div class="mov-item">
+            <span class="mov-ic">${icone(m.tipo === "receita" ? "seta-cima" : "seta-baixo", 17)}</span>
+            <div class="mov-txt"><b>${esc(m.descricao)}</b><span>${m.tipo === "receita" ? "Receita" : "Despesa"} • ${rotuloDia(m.data)}</span></div>
+            <span class="mov-valor ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}</span>
+          </div>`).join("")}</div>`
+        : '<div class="vazio">Nenhuma movimentação por aqui ainda. Use o botão "Nova movimentação" para registrar a primeira.</div>'}
+      </section>
+      <section class="painel"><h3>Próximos vencimentos <span class="sub">(30 dias)</span></h3>
+        ${vencer.length ? `<div class="tabela-wrap"><table><thead><tr><th>Vencimento</th><th>Descrição</th><th class="num">Valor</th></tr></thead>
+        <tbody>${vencer.map((x) => `<tr>
+          <td>${fmtData(x.vencimento)}</td><td>${esc(x.descricao)}</td>
+          <td class="num">${fmt(x.valor)}</td></tr>`).join("")}</tbody></table></div>`
+        : '<div class="vazio">Nenhuma conta pendente com vencimento nos próximos 30 dias.</div>'}
+      </section>
+    </div>
+
+    <section class="painel"><h3>Resumo de cartões</h3>
+      ${cartoesResumo.length ? `
+      <div class="extrato extrato-compacto">
+        <div class="extrato-item"><div class="rotulo">Faturas estimadas do mês</div><div class="valor">${fmt(faturaCartoes)}</div>
+          <div class="extra">parcelas que caem neste mês, todos os cartões</div></div>
+        <div class="extrato-item"><div class="rotulo">Limite usado</div><div class="valor negativo">${fmt(usadoCartoes)}</div>
+          <div class="extra">de ${fmt(limiteCartoes)} de limite total</div></div>
+        <div class="extrato-item"><div class="rotulo">Limite disponível</div><div class="valor positivo">${fmt(dispCartoes)}</div>
+          <div class="extra">soma de todos os cartões</div></div>
+      </div>
+      ${cartoesResumo.map((x) => `
+        <div class="meta-resumo">
+          <div class="meta-topo">
+            <b>${esc(x.cartao.nome)}</b><span>fatura do mês ${fmt(x.fatura)} · vence dia ${x.cartao.dia_vencimento} · ${String(x.pct).replace(".", ",")}% do limite usado</span></div>
+          <div class="progresso"><div style="width:${x.pct}%"></div></div>
+        </div>`).join("")}
+      <div class="form-acoes"><button class="btn btn-painel btn-pequeno" id="dash-ver-cartoes" type="button">Ver cartões</button></div>`
+      : '<div class="vazio">Nenhum cartão cadastrado ainda. Registre um cartão para acompanhar faturas e limite por aqui.<br><button class="btn btn-painel btn-pequeno" id="dash-criar-cartao" type="button">Adicionar um cartão</button></div>'}
+    </section>
+
+    <section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("metas", 18)} Metas Financeiras</h3>
+        ${metas.length ? '<button class="btn-link" id="dash-ver-metas" type="button">Ver todas →</button>' : ""}</div>
+      ${metas.length ? metas.map((p) => `
+        <div class="meta-item">
+          <div class="meta-linha">
+            <span style="display:flex;align-items:center;gap:.6rem;min-width:0"><span class="mov-ic">${icone("metas", 17)}</span><b>${esc(p.meta.nome)}</b></span>
+            <span class="meta-pct">${String(p.percentual).replace(".", ",")}%</span></div>
+          <div class="progresso"><div style="width:${p.percentual}%"></div></div>
+          <div class="mov-txt"><span>${fmt(p.acumulado)} / ${fmt(p.objetivo)}</span></div>
+        </div>`).join("")
+      : '<div class="vazio">Nenhuma meta criada ainda. Uma meta transforma a sobra do mês em objetivo com data.<br><button class="btn btn-painel btn-pequeno" id="dash-criar-meta" type="button">Criar a primeira meta</button></div>'}
+    </section>`;
+
+    const dashCriarMeta = $("#dash-criar-meta");
+    if (dashCriarMeta) dashCriarMeta.addEventListener("click", () => navegar("metas"));
+    const dashVerMetas = $("#dash-ver-metas");
+    if (dashVerMetas) dashVerMetas.addEventListener("click", () => navegar("metas"));
+    const dashVerTodas = $("#dash-ver-todas");
+    if (dashVerTodas) dashVerTodas.addEventListener("click", () => navegar("relatorios"));
+    const dashVerCartoes = $("#dash-ver-cartoes");
+    if (dashVerCartoes) dashVerCartoes.addEventListener("click", () => navegar("cartoes"));
+    const dashCriarCartao = $("#dash-criar-cartao");
+    if (dashCriarCartao) dashCriarCartao.addEventListener("click", () => navegar("cartoes"));
+    $("#dash-periodo").addEventListener("change", (ev) => { dashPeriodo = ev.target.value; renderDashboard(); });
+    $("#dash-nova").addEventListener("click", abrirNovaMovimentacao);
+    const alerta = $("#dash-alerta");
+    if (alerta) alerta.addEventListener("click", () => navegar("despesas"));
+    ligarBannerFatura();
+  }
+
+  // ---------------- Receitas ----------------
+  let receitaEditando = null, receitaFiltro = { inicio: "", fim: "", categoria: "", busca: "" };
+
+  function renderReceitas() {
+    const d = S.dados;
+    const lista = d.receitas
+      .filter((r) => (!receitaFiltro.inicio || r.data >= receitaFiltro.inicio) &&
+                     (!receitaFiltro.fim || r.data <= receitaFiltro.fim) &&
+                     (!receitaFiltro.categoria || r.categoria_id === receitaFiltro.categoria) &&
+                     (!receitaFiltro.busca || norm(r.descricao).includes(norm(receitaFiltro.busca))))
+      .slice().sort((a, b) => (a.data < b.data ? 1 : -1));
+    const ed = receitaEditando ? d.receitas.find((r) => r.id === receitaEditando) : null;
+    const total = C.totalReceitas(lista);
+    // Indicadores da faixa: derivados da MESMA lista filtrada que monta
+    // a tabela — faixa e histórico leem uma fonte só e nunca divergem.
+    const recs = lista.filter((r) => r.recorrente);
+    const totalRec = recs.reduce((a, r) => a + Number(r.valor), 0);
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Receitas</h2>
+    <p class="pagina-sub">Tudo que entrou.</p>
+
+    <section class="extrato extrato-3" id="rec-faixa" aria-label="Indicadores do filtro atual">
+      <div class="extrato-item"><div class="rotulo">Total no filtro</div><div class="valor positivo" id="rec-faixa-total">${fmt(total)}</div><div class="extra">soma das receitas exibidas abaixo</div></div>
+      <div class="extrato-item"><div class="rotulo">Lançamentos</div><div class="valor" id="rec-faixa-qtd">${lista.length}</div><div class="extra">no filtro atual</div></div>
+      <div class="extrato-item"><div class="rotulo">Recorrentes</div><div class="valor" id="rec-faixa-rec">${recs.length}</div><div class="extra">${recs.length ? `${fmt(totalRec)} em receitas recorrentes` : "nenhuma no filtro"}</div></div>
+    </section>
+
+    <section class="painel"><h3>${ed ? "Editar receita" : "Nova receita"}</h3>
+      <form id="form-receita">
+        <div class="form-grade">
+          <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Salário mensal"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("receita", ed?.categoria_id)}</select></div>
+          <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
+          <div class="campo"><label>Periodicidade (se recorrente)</label>
+            <select name="periodicidade">
+              ${["", "mensal", "quinzenal", "semanal", "anual"].map((p) =>
+                `<option value="${p}" ${ed?.periodicidade === p ? "selected" : ""}>${p || "—"}</option>`).join("")}
+            </select></div>
+          <div class="campo campo-check"><input type="checkbox" name="recorrente" id="rec-rec" ${ed?.recorrente ? "checked" : ""}><label for="rec-rec">Receita recorrente</label></div>
+          <div class="campo"><label>Observações</label><input name="observacoes" value="${esc(ed?.observacoes || "")}"></div>
+          ${ed ? "" : camposRecorrencia()}
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar receita"}</button>
+          ${ed ? '<button class="btn btn-painel" type="button" id="rec-cancelar">Cancelar edição</button>' : ""}
+        </div>
+      </form>
+    </section>
+
+    <section class="painel"><h3>Histórico</h3>
+    <div class="filtros">
+      <div class="campo campo-busca"><label>Buscar</label><input type="search" id="rf-busca" placeholder="Buscar por descrição" value="${esc(receitaFiltro.busca)}"></div>
+      <div class="campo"><label>De</label><input type="date" id="rf-inicio" value="${receitaFiltro.inicio}"></div>
+      <div class="campo"><label>Até</label><input type="date" id="rf-fim" value="${receitaFiltro.fim}"></div>
+      <div class="campo"><label>Categoria</label><select id="rf-cat"><option value="">Todas</option>${opcoesCategorias("receita", receitaFiltro.categoria)}</select></div>
+      <button class="btn btn-painel btn-pequeno" id="rf-limpar">Limpar filtros</button>
+    </div>
+      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead>
+      <tbody>${lista.map((r) => `<tr>
+        <td>${fmtData(r.data)}</td><td>${esc(r.descricao)}</td>
+        <td><span class="cel-badges"><span class="tag tag-cat">${esc(nomeCategoria(r.categoria_id))}</span>${r.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}</span></td>
+        <td class="num positivo">${fmt(r.valor)}</td>
+        <td class="td-acoes">
+          <button class="btn btn-painel btn-pequeno" data-editar="${r.id}">Editar</button>
+          <button class="btn btn-perigo btn-pequeno" data-excluir="${r.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+      : (receitaFiltro.inicio || receitaFiltro.fim || receitaFiltro.categoria || receitaFiltro.busca)
+        ? '<div class="vazio">Nenhuma receita encontrada com esses filtros.<br><button class="btn btn-painel btn-pequeno" id="rf-vazio-limpar" type="button">Limpar filtros</button></div>'
+        : '<div class="vazio">Nenhuma receita por aqui ainda. Adicione a primeira no formulário acima — ela aparece neste histórico.</div>'}
+    </section>`;
+
+    ligarToggleRecorrencia($("#form-receita"));
+    $("#form-receita").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const row = {
+          descricao: V.texto(fd.get("descricao")),
+          valor: V.valor(fd.get("valor")),
+          categoria_id: fd.get("categoria_id") || null,
+          data: V.data(fd.get("data")),
+          recorrente: fd.get("recorrente") === "on",
+          periodicidade: fd.get("periodicidade") || "",
+          observacoes: fd.get("observacoes") || "",
+        };
+        if (receitaEditando) { await S.update("receitas", receitaEditando, row); receitaEditando = null; mensagem("Receita atualizada."); }
+        else {
+          const qtd = lerRepeticoes(ev.target);
+          const n = await criarComRepeticoes("receitas", row, qtd);
+          mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Receita adicionada.");
+        }
+        renderReceitas();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    const cancelar = $("#rec-cancelar");
+    if (cancelar) cancelar.addEventListener("click", () => { receitaEditando = null; renderReceitas(); });
+    $$("[data-editar]").forEach((b) => b.addEventListener("click", () => { receitaEditando = b.dataset.editar; renderReceitas(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    $$("[data-excluir]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir receita", "A receita some do histórico e deixa de contar nos totais. Essa ação não pode ser desfeita.", "Excluir receita"))) return;
+      try { await S.remove("receitas", b.dataset.excluir); mensagem("Receita excluída."); renderReceitas(); }
+      catch (e) { tratarErro(e); }
+    }));
+    const aplicar = () => {
+      receitaFiltro = { ...receitaFiltro, inicio: $("#rf-inicio").value, fim: $("#rf-fim").value, categoria: $("#rf-cat").value };
+      renderReceitas();
+    };
+    $("#rf-busca").addEventListener("input", (ev) => {
+      receitaFiltro.busca = ev.target.value;
+      const pos = ev.target.selectionStart;
+      renderReceitas();
+      const b = $("#rf-busca");
+      if (b) { b.focus(); try { b.setSelectionRange(pos, pos); } catch (e) { /* ok */ } }
+    });
+    ["rf-inicio", "rf-fim", "rf-cat"].forEach((id) => $("#" + id).addEventListener("change", aplicar));
+    $("#rf-limpar").addEventListener("click", () => { receitaFiltro = { inicio: "", fim: "", categoria: "", busca: "" }; renderReceitas(); });
+    const rfVazioLimpar = $("#rf-vazio-limpar");
+    if (rfVazioLimpar) rfVazioLimpar.addEventListener("click", () => { receitaFiltro = { inicio: "", fim: "", categoria: "", busca: "" }; renderReceitas(); });
+  }
+
+  // ---------------- Despesas (+ categorias personalizadas) ----------------
+  let despesaEditando = null, despesaFiltro = { categoria: "", status: "", busca: "" };
+
+  function renderDespesas() {
+    const d = S.dados;
+    const lista = d.despesas
+      .filter((x) => (!despesaFiltro.categoria || x.categoria_id === despesaFiltro.categoria) &&
+                     (!despesaFiltro.status || (despesaFiltro.status === "paga" ? x.paga : !x.paga)) &&
+                     (!despesaFiltro.busca || norm(x.descricao).includes(norm(despesaFiltro.busca))))
+      .slice().sort((a, b) => (a.data < b.data ? 1 : -1));
+    const ed = despesaEditando ? d.despesas.find((x) => x.id === despesaEditando) : null;
+    const total = C.totalDespesas(lista);
+    const pendentes = lista.filter((x) => !x.paga).reduce((a, x) => a + Number(x.valor), 0);
+    // Indicadores da faixa: derivados da MESMA lista filtrada que monta
+    // a tabela — mesmo padrão da tela de Receitas, fonte única.
+    const recs = lista.filter((x) => x.recorrente);
+    const totalRec = recs.reduce((a, x) => a + Number(x.valor), 0);
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Despesas</h2>
+    <p class="pagina-sub">Tudo que saiu.</p>
+
+    <section class="extrato extrato-3" id="des-faixa" aria-label="Indicadores do filtro atual">
+      <div class="extrato-item"><div class="rotulo">Total no filtro</div><div class="valor negativo" id="des-faixa-total">${fmt(total)}</div><div class="extra">pendente no filtro: ${fmt(pendentes)}</div></div>
+      <div class="extrato-item"><div class="rotulo">Lançamentos</div><div class="valor" id="des-faixa-qtd">${lista.length}</div><div class="extra">no filtro atual</div></div>
+      <div class="extrato-item"><div class="rotulo">Recorrentes</div><div class="valor" id="des-faixa-rec">${recs.length}</div><div class="extra">${recs.length ? `${fmt(totalRec)} em despesas recorrentes` : "nenhuma no filtro"}</div></div>
+    </section>
+
+    <section class="painel"><h3>${ed ? "Editar despesa" : "Nova despesa"}</h3>
+      <form id="form-despesa">
+        <div class="form-grade">
+          <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Aluguel"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa", ed?.categoria_id)}</select></div>
+          <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
+          <div class="campo"><label>Vencimento</label><input name="vencimento" type="date" value="${ed?.vencimento || ""}"></div>
+          <div class="campo"><label>Tipo</label><select name="tipo">
+            <option value="variavel" ${ed?.tipo !== "fixa" ? "selected" : ""}>Variável</option>
+            <option value="fixa" ${ed?.tipo === "fixa" ? "selected" : ""}>Fixa</option></select></div>
+          <div class="campo"><label>Periodicidade (se recorrente)</label>
+            <select name="periodicidade">${["", "mensal", "quinzenal", "semanal", "anual"].map((p) =>
+              `<option value="${p}" ${ed?.periodicidade === p ? "selected" : ""}>${p || "—"}</option>`).join("")}</select></div>
+          <div class="campo campo-check"><input type="checkbox" name="paga" id="des-paga" ${ed?.paga ? "checked" : ""}><label for="des-paga">Já está paga</label></div>
+          <div class="campo campo-check"><input type="checkbox" name="recorrente" id="des-rec" ${ed?.recorrente ? "checked" : ""}><label for="des-rec">Despesa recorrente</label></div>
+          <div class="campo"><label>Observações</label><input name="observacoes" value="${esc(ed?.observacoes || "")}"></div>
+          ${ed ? "" : camposRecorrencia()}
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar despesa"}</button>
+          ${ed ? '<button class="btn btn-painel" type="button" id="des-cancelar">Cancelar edição</button>' : ""}
+        </div>
+      </form>
+    </section>
+
+    <section class="painel"><h3>Histórico</h3>
+    <div class="filtros">
+      <div class="campo campo-busca"><label>Buscar</label><input type="search" id="df-busca" placeholder="Buscar por descrição" value="${esc(despesaFiltro.busca)}"></div>
+      <div class="campo"><label>Categoria</label><select id="df-cat"><option value="">Todas</option>${opcoesCategorias("despesa", despesaFiltro.categoria)}</select></div>
+      <div class="campo"><label>Status</label><select id="df-status">
+        <option value="" ${!despesaFiltro.status ? "selected" : ""}>Todas</option>
+        <option value="paga" ${despesaFiltro.status === "paga" ? "selected" : ""}>Pagas</option>
+        <option value="pendente" ${despesaFiltro.status === "pendente" ? "selected" : ""}>Pendentes</option></select></div>
+      <button class="btn btn-painel btn-pequeno" id="df-limpar">Limpar filtros</button>
+    </div>
+      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Vencimento</th><th>Status</th><th class="num">Valor</th><th></th></tr></thead>
+      <tbody>${lista.map((x) => `<tr>
+        <td>${fmtData(x.data)}</td><td>${esc(x.descricao)} ${x.tipo === "fixa" ? '<span class="tag tag-tipo">fixa</span>' : ""}</td>
+        <td><span class="cel-badges"><span class="tag tag-cat">${esc(nomeCategoria(x.categoria_id))}</span>${x.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}</span></td><td>${fmtData(x.vencimento)}</td>
+        <td><span class="tag ${x.paga ? "tag-paga" : "tag-pendente"}">${x.paga ? "paga" : "pendente"}</span></td>
+        <td class="num negativo">${fmt(x.valor)}</td>
+        <td class="td-acoes">
+          <button class="btn btn-painel btn-pequeno" data-pagar="${x.id}">${x.paga ? "Marcar pendente" : "Marcar paga"}</button>
+          <button class="btn btn-painel btn-pequeno" data-editar="${x.id}">Editar</button>
+          <button class="btn btn-perigo btn-pequeno" data-excluir="${x.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+      : (despesaFiltro.categoria || despesaFiltro.status || despesaFiltro.busca)
+        ? '<div class="vazio">Nenhuma despesa encontrada com esses filtros.<br><button class="btn btn-painel btn-pequeno" id="df-vazio-limpar" type="button">Limpar filtros</button></div>'
+        : '<div class="vazio">Nenhuma despesa por aqui ainda. Adicione a primeira no formulário acima — ela aparece neste histórico.</div>'}
+    </section>
+
+    <section class="painel"><h3>Categorias <span class="sub">— crie as suas; as padrão também podem ser excluídas</span></h3>
+      <form id="form-categoria" style="margin-bottom:1rem">
+        <div class="form-grade">
+          <div class="campo"><label>Nome da nova categoria</label><input name="nome" required placeholder="Ex.: Pets"></div>
+          <div class="campo"><label>Serve para</label><select name="tipo">
+            <option value="despesa">Despesas</option><option value="receita">Receitas</option><option value="ambos">Ambos</option></select></div>
+        </div>
+        <div class="form-acoes"><button class="btn btn-verde" type="submit">Criar categoria</button></div>
+      </form>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+        ${d.categorias.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) =>
+          `<span class="tag tag-tipo tag-grande">${esc(c.nome)} (${c.tipo})
+             <button data-excluir-cat="${c.id}" title="Excluir categoria" aria-label="Excluir categoria ${esc(c.nome)}" style="background:none;border:none;color:var(--perigo);font-weight:800;margin-left:.3rem;cursor:pointer">×</button></span>`).join("")}
+      </div>
+    </section>`;
+
+    ligarToggleRecorrencia($("#form-despesa"));
+    $("#form-despesa").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const row = {
+          descricao: V.texto(fd.get("descricao")),
+          valor: V.valor(fd.get("valor")),
+          categoria_id: fd.get("categoria_id") || null,
+          data: V.data(fd.get("data")),
+          vencimento: fd.get("vencimento") ? V.data(fd.get("vencimento"), "vencimento") : null,
+          tipo: fd.get("tipo"),
+          paga: fd.get("paga") === "on",
+          recorrente: fd.get("recorrente") === "on",
+          periodicidade: fd.get("periodicidade") || "",
+          observacoes: fd.get("observacoes") || "",
+        };
+        if (despesaEditando) { await S.update("despesas", despesaEditando, row); despesaEditando = null; mensagem("Despesa atualizada."); }
+        else {
+          const qtd = lerRepeticoes(ev.target);
+          const n = await criarComRepeticoes("despesas", row, qtd);
+          mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Despesa adicionada.");
+        }
+        renderDespesas();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    const cancelar = $("#des-cancelar");
+    if (cancelar) cancelar.addEventListener("click", () => { despesaEditando = null; renderDespesas(); });
+    $$("[data-pagar]").forEach((b) => b.addEventListener("click", async () => {
+      const x = S.dados.despesas.find((i) => i.id === b.dataset.pagar);
+      try { await S.update("despesas", x.id, { paga: !x.paga }); renderDespesas(); }
+      catch (e) { tratarErro(e); }
+    }));
+    $$("[data-editar]").forEach((b) => b.addEventListener("click", () => { despesaEditando = b.dataset.editar; renderDespesas(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    $$("[data-excluir]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir despesa", "A despesa some do histórico e deixa de contar nos totais. Essa ação não pode ser desfeita.", "Excluir despesa"))) return;
+      try { await S.remove("despesas", b.dataset.excluir); mensagem("Despesa excluída."); renderDespesas(); }
+      catch (e) { tratarErro(e); }
+    }));
+    $("#df-busca").addEventListener("input", (ev) => {
+      despesaFiltro.busca = ev.target.value;
+      const pos = ev.target.selectionStart;
+      renderDespesas();
+      const b = $("#df-busca");
+      if (b) { b.focus(); try { b.setSelectionRange(pos, pos); } catch (e) { /* ok */ } }
+    });
+    $("#df-cat").addEventListener("change", (ev) => { despesaFiltro.categoria = ev.target.value; renderDespesas(); });
+    $("#df-status").addEventListener("change", (ev) => { despesaFiltro.status = ev.target.value; renderDespesas(); });
+    $("#df-limpar").addEventListener("click", () => { despesaFiltro = { categoria: "", status: "", busca: "" }; renderDespesas(); });
+    const dfVazioLimpar = $("#df-vazio-limpar");
+    if (dfVazioLimpar) dfVazioLimpar.addEventListener("click", () => { despesaFiltro = { categoria: "", status: "", busca: "" }; renderDespesas(); });
+    $("#form-categoria").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        await S.insert("categorias", { nome: V.texto(fd.get("nome"), "nome da categoria"), tipo: fd.get("tipo"), cor: "#16A36A" });
+        mensagem("Categoria criada.");
+        renderDespesas();
+      } catch (e) { tratarErro(new Error(/duplicate|unique/i.test(e.message) ? "Já existe uma categoria com esse nome." : e.message)); } finally { liberar(); }
+    });
+    $$("[data-excluir-cat]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir categoria", "Os lançamentos dessa categoria ficam como \u201CSem categoria\u201D. Essa ação não pode ser desfeita.", "Excluir categoria"))) return;
+      try { await S.remove("categorias", b.dataset.excluirCat); mensagem("Categoria excluída."); renderDespesas(); }
+      catch (e) { tratarErro(e); }
+    }));
+  }
+
+  // ---------------- Cartões ----------------
+  let cartaoEditando = null;
+  let cartaoAba = "cartoes";
+
+  function abasCartoesHTML() {
+    return `<div class="abas-cartoes" role="tablist" aria-label="Seções de Cartões">
+      <button class="aba-cartao ${cartaoAba === "cartoes" ? "ativa" : ""}" type="button" role="tab" aria-selected="${cartaoAba === "cartoes"}" data-aba-cartao="cartoes">${icone("cartoes", 17)} Meus cartões</button>
+      <button class="aba-cartao ${cartaoAba === "faturas" ? "ativa" : ""}" type="button" role="tab" aria-selected="${cartaoAba === "faturas"}" data-aba-cartao="faturas">${icone("calendario", 17)} Faturas por mês</button>
+    </div>`;
+  }
+  function ligarAbasCartoes() {
+    $$("[data-aba-cartao]").forEach((b) => b.addEventListener("click", () => {
+      cartaoAba = b.dataset.abaCartao;
+      renderCartoes();
+    }));
+  }
+
+  function renderCartoes() {
+    if (cartaoAba === "faturas") { renderFaturasPorMes(); return; }
+    const d = S.dados;
+    const ed = cartaoEditando ? d.cartoes.find((c) => c.id === cartaoEditando) : null;
+
+    $("#pagina").innerHTML = `
+    <div class="cab-pagina"><div>
+      <h2 class="pagina-titulo">Cartões de crédito</h2>
+      <p class="pagina-sub">Guardamos só nome, bandeira, limite e dias de fechamento/vencimento — <b>nunca</b> o número completo nem o CVV.</p>
+    </div>
+    <button class="btn btn-verde" type="button" id="btn-importar-fatura">${icone("upload", 17)} Importar fatura</button></div>
+
+    ${bannerFaturaHTML()}
+
+    ${abasCartoesHTML()}
+
+    <section class="painel"><h3>${ed ? "Editar cartão" : "Novo cartão"}</h3>
+      <form id="form-cartao">
+        <div class="form-grade">
+          <div class="campo"><label>Nome do cartão *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Nubank principal"></div>
+          <div class="campo"><label>Bandeira</label><input name="bandeira" value="${esc(ed?.bandeira || "")}" placeholder="Ex.: Mastercard"></div>
+          <div class="campo"><label>Limite total (R$) *</label><input name="limite_total" type="number" step="0.01" min="0.01" required value="${ed?.limite_total ?? ""}"></div>
+          <div class="campo"><label>Dia do fechamento (1–28) *</label><input name="dia_fechamento" type="number" min="1" max="28" required value="${ed?.dia_fechamento ?? ""}"></div>
+          <div class="campo"><label>Dia do vencimento (1–28) *</label><input name="dia_vencimento" type="number" min="1" max="28" required value="${ed?.dia_vencimento ?? ""}"></div>
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar cartão"}</button>
+          ${ed ? '<button class="btn btn-painel" type="button" id="cart-cancelar">Cancelar edição</button>' : ""}
+        </div>
+      </form>
+    </section>
+
+    ${d.cartoes.length ? d.cartoes.map((cartao) => {
+      const usado = C.totalComprasCartao(d, cartao.id);
+      const disp = C.limiteDisponivel(d, cartao);
+      const pct = Math.min(100, Math.round((usado / Number(cartao.limite_total)) * 1000) / 10);
+      const compras = d.compras_cartao.filter((c) => c.cartao_id === cartao.id)
+        .slice().sort((a, b) => (a.data_compra < b.data_compra ? 1 : -1));
+      // Fatura estimada do ciclo atual: compras do mês corrente
+      const pMes = C.periodoMes(new Date().getFullYear(), new Date().getMonth() + 1);
+      const fatura = compras.filter((c) => c.data_compra >= pMes.inicio && c.data_compra <= pMes.fim)
+        .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0);
+      return `
+      <section class="painel">
+        <h3>${esc(cartao.nome)} <span class="sub">${esc(cartao.bandeira || "")} · fecha dia ${cartao.dia_fechamento} · vence dia ${cartao.dia_vencimento}</span></h3>
+        <div class="extrato extrato-compacto">
+          <div class="extrato-item"><div class="rotulo">Limite total</div><div class="valor">${fmt(cartao.limite_total)}</div></div>
+          <div class="extrato-item"><div class="rotulo">Usado</div><div class="valor negativo">${fmt(usado)}</div></div>
+          <div class="extrato-item"><div class="rotulo">Disponível</div><div class="valor positivo">${fmt(disp)}</div></div>
+          <div class="extrato-item"><div class="rotulo">Fatura estimada do mês</div><div class="valor">${fmt(C.round2(fatura))}</div>
+            <div class="extra">soma das parcelas que caem neste mês</div></div>
+        </div>
+        <div class="progresso"><div style="width:${pct}%"></div></div>
+        <p class="texto-nota" style="margin:.4rem 0 1rem">${String(pct).replace(".", ",")}% do limite usado</p>
+
+        <form class="form-compra" data-cartao="${cartao.id}">
+          <div class="form-grade">
+            <div class="campo"><label>Descrição da compra *</label><input name="descricao" required placeholder="Ex.: Notebook"></div>
+            <div class="campo"><label>Valor total (R$) *</label><input name="valor_total" type="number" step="0.01" min="0.01" required></div>
+            <div class="campo"><label>Data da compra *</label><input name="data_compra" type="date" required value="${hojeISO()}"></div>
+            <div class="campo"><label>Parcelas</label><input name="parcelas_total" type="number" min="1" value="1" required></div>
+            <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa")}</select></div>
+          </div>
+          <div class="form-acoes"><button class="btn btn-verde btn-pequeno" type="submit">Registrar compra</button></div>
+        </form>
+
+        ${compras.length ? `<div class="tabela-wrap"><table style="margin-top:1rem"><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Parcelas</th><th class="num">Valor total</th><th class="num">Parcela</th><th></th></tr></thead>
+        <tbody>${compras.map((c) => `<tr>
+          <td>${fmtData(c.data_compra)}</td><td>${esc(c.descricao)}</td><td>${esc(nomeCategoria(c.categoria_id))}</td>
+          <td>${c.parcelas_total}×</td><td class="num">${fmt(c.valor_total)}</td>
+          <td class="num">${fmt(C.round2(c.valor_total / c.parcelas_total))}</td>
+          <td><button class="btn btn-perigo btn-pequeno" data-excluir-compra="${c.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+        : '<div class="vazio" style="margin-top:1rem">Nenhuma compra registrada neste cartão.</div>'}
+
+        <div class="form-acoes">
+          <button class="btn btn-painel btn-pequeno" type="button" data-importar-cartao="${cartao.id}">Importar fatura</button>
+          <button class="btn btn-painel btn-pequeno" data-editar-cartao="${cartao.id}">Editar cartão</button>
+          <button class="btn btn-perigo btn-pequeno" data-excluir-cartao="${cartao.id}">Excluir cartão</button>
+        </div>
+      </section>`;
+    }).join("") : '<div class="vazio">Nenhum cartão cadastrado. Adicione o primeiro no formulário acima.</div>'}`;
+
+    $("#form-cartao").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const row = {
+          nome: V.texto(fd.get("nome"), "nome do cartão"),
+          bandeira: fd.get("bandeira") || "",
+          limite_total: V.valor(fd.get("limite_total")),
+          dia_fechamento: V.dia(fd.get("dia_fechamento"), "dia de fechamento"),
+          dia_vencimento: V.dia(fd.get("dia_vencimento"), "dia de vencimento"),
+        };
+        if (cartaoEditando) { await S.update("cartoes", cartaoEditando, row); cartaoEditando = null; mensagem("Cartão atualizado."); }
+        else { await S.insert("cartoes", row); mensagem("Cartão adicionado."); }
+        renderCartoes();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    const cancelar = $("#cart-cancelar");
+    if (cancelar) cancelar.addEventListener("click", () => { cartaoEditando = null; renderCartoes(); });
+    $$(".form-compra").forEach((f) => f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const parcelas = Number(fd.get("parcelas_total"));
+        if (!Number.isInteger(parcelas) || parcelas < 1) throw new Error("O número de parcelas deve ser pelo menos 1.");
+        await S.insert("compras_cartao", {
+          cartao_id: f.dataset.cartao,
+          descricao: V.texto(fd.get("descricao")),
+          valor_total: V.valor(fd.get("valor_total")),
+          data_compra: V.data(fd.get("data_compra"), "data da compra"),
+          parcelas_total: parcelas,
+          categoria_id: fd.get("categoria_id") || null,
+        });
+        mensagem("Compra registrada.");
+        renderCartoes();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    }));
+    $$("[data-excluir-compra]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir compra", "A compra sai do cartão e o limite usado é recalculado. Essa ação não pode ser desfeita.", "Excluir compra"))) return;
+      try { await S.remove("compras_cartao", b.dataset.excluirCompra); renderCartoes(); }
+      catch (e) { tratarErro(e); }
+    }));
+    $$("[data-editar-cartao]").forEach((b) => b.addEventListener("click", () => { cartaoEditando = b.dataset.editarCartao; renderCartoes(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    $$("[data-excluir-cartao]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir cartão", "O cartão e todas as compras dele são excluídos. Essa ação não pode ser desfeita.", "Excluir cartão"))) return;
+      try { await S.remove("cartoes", b.dataset.excluirCartao); mensagem("Cartão excluído."); renderCartoes(); }
+      catch (e) { tratarErro(e); }
+    }));
+    const btnImp = $("#btn-importar-fatura");
+    if (btnImp) btnImp.addEventListener("click", () => abrirImportacao(null));
+    $$("[data-importar-cartao]").forEach((b) => b.addEventListener("click", () => abrirImportacao(b.dataset.importarCartao)));
+    ligarBannerFatura();
+    ligarAbasCartoes();
+  }
+
+  // ---------------- Histórico de faturas por mês ----------------
+  // Cada importação concluída acrescenta uma entrada por cartão+mês na
+  // chave única faturas_historico (JSON em configuracoes, via saveConfig).
+  // A lista guarda o retrato da importação (itens/total/ids); o DETALHE,
+  // porém, é sempre resolvido das compras vivas — compra excluída depois
+  // some do detalhe e os totais dele são recalculados na abertura.
+  function lerHistoricoFaturas() {
+    try {
+      const bruto = S.config ? S.config.faturas_historico : null;
+      const lista = bruto ? JSON.parse(bruto) : [];
+      if (!Array.isArray(lista)) return [];
+      return lista.filter((e) => e && e.cartao_id && /^\d{4}-\d{2}$/.test(e.mes || ""));
+    } catch (e) { return []; }
+  }
+
+  async function registrarHistoricoFaturas(cartaoId, registros) {
+    if (!cartaoId || !registros.length) return;
+    const grupos = new Map();
+    for (const r of registros) {
+      const mes = String(r.data || "").slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+      if (!grupos.has(mes)) grupos.set(mes, { itens: 0, total: 0, compra_ids: [] });
+      const g = grupos.get(mes);
+      g.itens++;
+      g.total = C.round2(g.total + (Number(r.valor) || 0));
+      if (r.id) g.compra_ids.push(String(r.id));
+    }
+    if (!grupos.size) return;
+    const historico = lerHistoricoFaturas();
+    const agora = new Date().toISOString();
+    for (const [mes, g] of grupos) {
+      const existente = historico.find((e) => e.cartao_id === cartaoId && e.mes === mes);
+      if (existente) {
+        existente.itens = (Number(existente.itens) || 0) + g.itens;
+        existente.total = C.round2((Number(existente.total) || 0) + g.total);
+        const ids = new Set([...(existente.compra_ids || []), ...g.compra_ids].map(String));
+        existente.compra_ids = [...ids];
+        existente.importado_em = agora;
+      } else {
+        historico.push({
+          cartao_id: cartaoId, mes, importado_em: agora,
+          itens: g.itens, total: g.total, compra_ids: g.compra_ids,
+        });
+      }
+    }
+    historico.sort((a, b) => (a.mes < b.mes ? 1 : a.mes > b.mes ? -1 : 0));
+    await S.saveConfig("faturas_historico", JSON.stringify(historico));
+  }
+
+  const nomeCartaoHistorico = (id) => {
+    const c = (S.dados?.cartoes || []).find((x) => x.id === id);
+    return c ? c.nome : "Cartão excluído";
+  };
+  const rotuloMesAno = (mes) => {
+    const [ano, m] = String(mes).split("-").map(Number);
+    const rotulo = nomeMes(ano, m);
+    return rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
+  };
+  const dataImportacaoBR = (iso) => {
+    const d = new Date(iso || "");
+    if (Number.isNaN(d.getTime())) return "—";
+    return fmtData(d.toLocaleDateString("sv-SE"));
+  };
+
+  function renderFaturasPorMes() {
+    const historico = lerHistoricoFaturas().slice()
+      .sort((a, b) => (a.mes < b.mes ? 1 : a.mes > b.mes ? -1
+        : nomeCartaoHistorico(a.cartao_id).localeCompare(nomeCartaoHistorico(b.cartao_id), "pt-BR")));
+    const anos = [...new Set(historico.map((e) => e.mes.slice(0, 4)))];
+
+    $("#pagina").innerHTML = `
+    <div class="cab-pagina"><div>
+      <h2 class="pagina-titulo">Cartões de crédito</h2>
+      <p class="pagina-sub">Guardamos só nome, bandeira, limite e dias de fechamento/vencimento — <b>nunca</b> o número completo nem o CVV.</p>
+    </div>
+    <button class="btn btn-verde" type="button" id="btn-importar-fatura">${icone("upload", 17)} Importar fatura</button></div>
+
+    ${bannerFaturaHTML()}
+
+    ${abasCartoesHTML()}
+
+    ${historico.length ? anos.map((ano) => `
+    <section class="painel fatura-ano">
+      <h3>${ano}</h3>
+      <div class="fatura-lista">
+        ${historico.filter((e) => e.mes.startsWith(ano)).map((e) => `
+        <button class="fatura-mes-item" type="button" data-fatura-cartao="${esc(e.cartao_id)}" data-fatura-mes="${esc(e.mes)}" aria-label="Ver lançamentos de ${esc(rotuloMesAno(e.mes))} no cartão ${esc(nomeCartaoHistorico(e.cartao_id))}">
+          <span class="mov-ic">${icone("calendario", 18)}</span>
+          <span class="fatura-mes-txt">
+            <b>${esc(rotuloMesAno(e.mes))}</b>
+            <span>${esc(nomeCartaoHistorico(e.cartao_id))} · ${Number(e.itens) || 0} ${Number(e.itens) === 1 ? "item importado" : "itens importados"} · importada em ${dataImportacaoBR(e.importado_em)}</span>
+          </span>
+          <span class="fatura-mes-total">${fmt(e.total)}</span>
+          <span class="fatura-mes-chev">${icone("chevd", 17)}</span>
+        </button>`).join("")}
+      </div>
+    </section>`).join("") : `
+    <div class="vazio">Nenhuma fatura importada ainda. Quando você importar a primeira fatura de um cartão, cada mês importado aparece aqui — é só clicar em um mês para ver tudo o que foi gasto nele, separado por categoria.</div>`}`;
+
+    const btnImp = $("#btn-importar-fatura");
+    if (btnImp) btnImp.addEventListener("click", () => abrirImportacao(null));
+    $$("[data-fatura-mes]").forEach((b) => b.addEventListener("click", () =>
+      abrirDetalheFatura(b.dataset.faturaCartao, b.dataset.faturaMes)));
+    ligarBannerFatura();
+    ligarAbasCartoes();
+  }
+
+  // Compras vivas de uma entrada do histórico: pelos ids registrados
+  // quando eles existem; sem ids (registro antigo/sem retorno), o
+  // fallback é o cartão + data_compra dentro do mês.
+  function comprasDaEntradaHistorico(entrada) {
+    const todas = S.dados?.compras_cartao || [];
+    const ids = Array.isArray(entrada.compra_ids) ? entrada.compra_ids.map(String) : [];
+    let compras;
+    if (ids.length) {
+      const conjunto = new Set(ids);
+      compras = todas.filter((c) => c.cartao_id === entrada.cartao_id && conjunto.has(String(c.id)));
+    } else {
+      compras = todas.filter((c) => c.cartao_id === entrada.cartao_id &&
+        String(c.data_compra || "").slice(0, 7) === entrada.mes);
+    }
+    return compras.slice().sort((a, b) =>
+      a.data_compra < b.data_compra ? 1 : a.data_compra > b.data_compra ? -1
+        : String(a.descricao).localeCompare(String(b.descricao), "pt-BR"));
+  }
+
+  function abrirDetalheFatura(cartaoId, mes) {
+    const entrada = lerHistoricoFaturas()
+      .find((e) => e.cartao_id === cartaoId && e.mes === mes);
+    const modal = $("#modal");
+    if (!entrada || !modal) return;
+    const compras = comprasDaEntradaHistorico(entrada);
+    const total = C.round2(compras.reduce((a, c) => a + (Number(c.valor_total) || 0), 0));
+    const porCategoria = new Map();
+    for (const c of compras) {
+      const chave = c.categoria_id || "";
+      if (!porCategoria.has(chave)) porCategoria.set(chave, { nome: nomeCategoria(c.categoria_id), total: 0, itens: 0 });
+      const g = porCategoria.get(chave);
+      g.total = C.round2(g.total + (Number(c.valor_total) || 0));
+      g.itens++;
+    }
+    const categorias = [...porCategoria.values()].sort((a, b) => b.total - a.total);
+    const titulo = `${rotuloMesAno(mes)} — ${nomeCartaoHistorico(cartaoId)}`;
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card largo fatura-detalhe-card" role="dialog" aria-modal="true" aria-label="Detalhe da fatura de ${esc(titulo)}">
+      <div class="modal-cab"><h3>${esc(titulo)}</h3>
+        <button class="btn-icone" id="fat-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div class="extrato extrato-compacto fatura-detalhe-total">
+        <div class="extrato-item"><div class="rotulo">Total do mês</div><div class="valor negativo">${fmt(total)}</div>
+          <div class="extra">${compras.length} ${compras.length === 1 ? "lançamento" : "lançamentos"} atualmente neste cartão</div></div>
+      </div>
+      ${compras.length ? `
+      <h4 class="fatura-det-sub">Subtotais por categoria</h4>
+      <div class="fatura-cat-lista">
+        ${categorias.map((g) => `<div class="fatura-cat-item">
+          <span class="tag tag-cat">${esc(g.nome)}</span>
+          <span class="fatura-cat-itens">${g.itens} ${g.itens === 1 ? "item" : "itens"}</span>
+          <b>${fmt(g.total)}</b>
+        </div>`).join("")}
+      </div>
+      <h4 class="fatura-det-sub">Lançamentos do mês</h4>
+      <div class="tabela-wrap fatura-det-wrap"><table>
+        <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th></tr></thead>
+        <tbody>${compras.map((c) => `<tr>
+          <td>${fmtData(c.data_compra)}</td><td>${esc(c.descricao)}</td>
+          <td><span class="tag tag-cat">${esc(nomeCategoria(c.categoria_id))}</span></td>
+          <td class="num">${fmt(c.valor_total)}</td></tr>`).join("")}</tbody>
+      </table></div>` : `
+      <div class="vazio">Os lançamentos importados deste mês não estão mais neste cartão. Compras excluídas saem do detalhe e dos totais automaticamente.</div>`}
+      <div class="form-acoes">
+        <button class="btn btn-painel" type="button" id="fat-voltar">Voltar às faturas</button>
+      </div>
+    </div></div>`;
+    const fechar = $("#fat-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+    const voltar = $("#fat-voltar"); if (voltar) voltar.addEventListener("click", fecharModal);
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    prepararDialogo(modal);
+  }
+
+  // ---------------- Ciclo mensal da fatura (lembrete) ----------------
+  // A cada importação concluída, gravamos nas configurações do usuário
+  // (Store.saveConfig -> tabela configuracoes, sem schema novo) a chave
+  // fatura_mes_<cartao_id> = maior mês (AAAA-MM) entre as compras da leva.
+  // Quando o mês vira e esse registro continua no mês anterior, o cartão
+  // está "pendente de fatura" e o app lembra — no Dashboard e em Cartões.
+  // Cartão que nunca importou NÃO entra no lembrete: o ciclo só começa na
+  // primeira importação. Dispensar grava fatura_lembrete_oculto = mês
+  // atual; no mês seguinte o aviso volta sozinho se a pendência persistir.
+  function mesCorrente() {
+    const h = new Date();
+    return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}`;
+  }
+  function cartoesFaturaPendentes() {
+    const atual = mesCorrente();
+    return (S.dados.cartoes || []).filter((c) => {
+      const m = S.config ? S.config["fatura_mes_" + c.id] : null;
+      return !!m && /^\d{4}-\d{2}$/.test(m) && m < atual;
+    });
+  }
+  function bannerFaturaHTML() {
+    const pendentes = cartoesFaturaPendentes();
+    if (!pendentes.length) return "";
+    if (S.config && S.config.fatura_lembrete_oculto === mesCorrente()) return "";
+    const [ano, mes] = mesCorrente().split("-").map(Number);
+    const nomes = pendentes.map((c) => esc(c.nome));
+    const lista = nomes.length === 1 ? nomes[0]
+      : nomes.slice(0, -1).join(", ") + " e " + nomes[nomes.length - 1];
+    const sujeito = pendentes.length === 1
+      ? `o cartão <b>${lista}</b> ainda não tem`
+      : `os cartões <b>${lista}</b> ainda não têm`;
+    return `<div class="alerta-venc alerta-fatura" role="alert">
+      <span class="alerta-venc-ic">${icone("upload", 19)}</span>
+      <span class="alerta-venc-txt"><b>Nova fatura disponível para importar</b> — ${sujeito} a fatura de <b>${nomeMes(ano, mes)}</b>. Importe o arquivo do app do banco para manter os gastos atualizados.</span>
+      <button class="btn btn-verde btn-pequeno" type="button" data-banner-fatura-importar>Importar fatura</button>
+      <button class="btn btn-painel btn-pequeno" type="button" data-banner-fatura-depois>Lembrar depois</button>
+    </div>`;
+  }
+  function ligarBannerFatura() {
+    const btnImp = $("[data-banner-fatura-importar]");
+    if (btnImp) btnImp.addEventListener("click", () => {
+      const pend = cartoesFaturaPendentes();
+      abrirImportacao(pend.length ? pend[0].id : null);
+    });
+    const btnDepois = $("[data-banner-fatura-depois]");
+    if (btnDepois) btnDepois.addEventListener("click", async () => {
+      // Dispensa só neste mês: grava o mês atual e some; no mês seguinte,
+      // se a pendência continuar, o banner volta (a chave não bate mais).
+      try { await S.saveConfig("fatura_lembrete_oculto", mesCorrente()); } catch (e) { /* some da tela mesmo assim */ }
+      const banner = btnDepois.closest(".alerta-fatura");
+      if (banner) banner.remove();
+    });
+  }
+
+  // ---------------- Importação de fatura/extrato do cartão ----------------
+  // Leitura 100% local: o arquivo é aberto e interpretado no navegador do
+  // usuário e NUNCA sai do aparelho (a única rede envolvida é baixar o
+  // código do leitor de PDF do CDN, quando um PDF é escolhido — dados,
+  // jamais). Nada é gravado sem passar pela tela de revisão.
+  // Todos os parsers devolvem a mesma estrutura: [{ data, descricao, valor }]
+  // com data ISO (AAAA-MM-DD) e valor sempre positivo (o gasto do mês).
+
+  function validarDataISO(a, m, d) {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(a, m - 1, d, 12);
+    if (dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+    return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+
+  // "1.234,56" | "1234.56" | "-89,90" | "R$ 1.234,56" | "(45,00)" -> número ou null
+  function parseValorFlex(texto) {
+    let s = String(texto ?? "").trim().replace(/R\$\s*/gi, "").replace(/\s+/g, "");
+    if (!s) return null;
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    if (s.endsWith("-")) { neg = true; s = s.slice(0, -1); }
+    if (s.startsWith("-") || s.startsWith("+")) { neg = s[0] === "-"; s = s.slice(1); }
+    if (!/^[\d.,]+$/.test(s)) return null;
+    if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); // pt-BR: ponto é milhar
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); // "1.234" = milhar sem decimais
+    const n = Number(s);
+    if (!Number.isFinite(n)) return null;
+    return neg ? -n : n;
+  }
+
+  // Aceita AAAA-MM-DD, DD/MM/AAAA, DD/MM/AA, AAAAMMDD (OFX) e DD/MM sem ano
+  // (comum em fatura: ano corrente; se cair muito no futuro, é do ano anterior).
+  function parseDataFlex(texto, hoje = new Date()) {
+    const s = String(texto ?? "").trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return validarDataISO(+m[1], +m[2], +m[3]);
+    m = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/);
+    if (m) { let ano = +m[3]; if (ano < 100) ano += 2000; return validarDataISO(ano, +m[2], +m[1]); }
+    m = s.match(/^(\d{4})(\d{2})(\d{2})/);
+    if (m) return validarDataISO(+m[1], +m[2], +m[3]);
+    m = s.match(/^(\d{1,2})[/\-.](\d{1,2})$/);
+    if (m) {
+      let iso = validarDataISO(hoje.getFullYear(), +m[2], +m[1]);
+      const limite = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 45)
+        .toLocaleDateString("sv-SE");
+      if (iso && iso > limite) iso = validarDataISO(hoje.getFullYear() - 1, +m[2], +m[1]);
+      return iso;
+    }
+    return null;
+  }
+
+  // Linhas que NÃO são compra: pagamento da fatura, crédito/estorno e
+  // totais/saldos do próprio documento. Nunca viram lançamento.
+  const RE_NAO_COMPRA = /pagamento|pagto|pgto|credito|estorno|saldo|total da fatura|total geral|pagamento minimo/;
+
+  function dividirCSV(linha, sep) {
+    const cels = [];
+    let atual = "", aspas = false;
+    for (let i = 0; i < linha.length; i++) {
+      const ch = linha[i];
+      if (aspas) {
+        if (ch === '"') {
+          if (linha[i + 1] === '"') { atual += '"'; i++; } else aspas = false;
+        } else atual += ch;
+      } else if (ch === '"') aspas = true;
+      else if (ch === sep) { cels.push(atual); atual = ""; }
+      else atual += ch;
+    }
+    cels.push(atual);
+    return cels.map((c) => c.trim());
+  }
+
+  // Convenção de sinal compartilhada (CSV/OFX): se a maioria dos valores é
+  // negativa, o arquivo é "estilo extrato" (gasto = negativo); senão, os
+  // negativos são créditos/pagamentos e ficam de fora. O gasto sai positivo.
+  function filtrarGastos(brutos) {
+    const validos = brutos.filter((r) => r.data && r.descricao && r.valor !== null && r.valor !== 0);
+    const negs = validos.filter((r) => r.valor < 0).length;
+    const gastoNegativo = negs > validos.length / 2;
+    const itens = [];
+    for (const r of validos) {
+      if (r.tipo === "CREDIT") continue;
+      if (RE_NAO_COMPRA.test(norm(r.descricao))) continue;
+      if (gastoNegativo ? r.valor > 0 : r.valor < 0) continue;
+      itens.push({ data: r.data, descricao: String(r.descricao).trim(), valor: C.round2(Math.abs(r.valor)) });
+    }
+    return itens;
+  }
+
+  function parseCSV(texto) {
+    const linhas = String(texto || "").replace(/^\uFEFF/, "")
+      .split(/\r?\n/).filter((l) => l.trim());
+    if (!linhas.length) return [];
+    const sep = linhas[0].split(";").length >= linhas[0].split(",").length ? ";" : ",";
+    // Cabeçalho nas primeiras linhas: mapeia colunas por nome quando existe.
+    let iData = -1, iDesc = -1, iValor = -1, inicio = 0;
+    for (let i = 0; i < Math.min(6, linhas.length); i++) {
+      const cels = dividirCSV(linhas[i], sep).map((c) => norm(c));
+      const d = cels.findIndex((c) => /^(data|date|dt|dia)/.test(c));
+      const t = cels.findIndex((c) => /descri|titulo|historico|lancamento|estabelecimento|memo|nome|detalhe/.test(c));
+      const v = cels.findIndex((c) => /valor|amount|quantia|preco|value/.test(c));
+      if (d >= 0 && v >= 0) { iData = d; iDesc = t; iValor = v; inicio = i + 1; break; }
+    }
+    const brutos = [];
+    for (let i = inicio; i < linhas.length; i++) {
+      const cels = dividirCSV(linhas[i], sep);
+      let data = null, valor = null, desc = "";
+      if (iData >= 0) {
+        data = parseDataFlex(cels[iData]);
+        valor = parseValorFlex(cels[iValor]);
+        desc = iDesc >= 0 ? (cels[iDesc] || "")
+          : (cels.find((c, j) => j !== iData && j !== iValor && c && parseValorFlex(c) === null) || "");
+      } else {
+        // Fallback posicional: célula de data, célula de valor e o maior
+        // texto restante como descrição.
+        let jData = -1, jValor = -1;
+        cels.forEach((c, j) => {
+          if (jData < 0 && /^\d{1,4}[/\-.]\d{1,2}([/\-.]\d{1,4})?$/.test(c.trim())) {
+            const d = parseDataFlex(c); if (d) { data = d; jData = j; }
+          }
+        });
+        cels.forEach((c, j) => {
+          if (j !== jData && jValor < 0 && /[.,]\d{2}$/.test(c.trim())) {
+            const v = parseValorFlex(c); if (v !== null) { valor = v; jValor = j; }
+          }
+        });
+        desc = cels.filter((c, j) => j !== jData && j !== jValor && c)
+          .sort((a, b) => b.length - a.length)[0] || "";
+      }
+      if (data || valor !== null) brutos.push({ data, descricao: desc, valor });
+    }
+    return filtrarGastos(brutos);
+  }
+
+  function parseOFX(texto) {
+    const blocos = String(texto || "").match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/gi) || [];
+    const pegar = (bloco, tag) => {
+      const m = bloco.match(new RegExp(`<${tag}>([^<\\r\\n]+)`, "i"));
+      return m ? m[1].trim() : "";
+    };
+    const brutos = blocos.map((b) => ({
+      tipo: pegar(b, "TRNTYPE").toUpperCase(),
+      valor: parseValorFlex(pegar(b, "TRNAMT")),
+      data: parseDataFlex(pegar(b, "DTPOSTED")),
+      descricao: pegar(b, "MEMO") || pegar(b, "NAME"),
+    }));
+    return filtrarGastos(brutos);
+  }
+
+  // Fatura em texto puro (vindo do PDF): "DD/MM DESCRIÇÃO VALOR" por linha,
+  // valor pt-BR no fim da linha. Negativo em fatura = pagamento/estorno.
+  const RE_LINHA_FATURA = /^(\d{2}\/\d{2}(?:\/\d{2,4})?)\s+(.+?)\s+(-?\(?[\d.]+,\d{2}\)?)\s*$/;
+  function parseTextoFatura(texto, hoje = new Date()) {
+    const itens = [];
+    for (const bruta of String(texto || "").split(/\r?\n/)) {
+      const linha = bruta.replace(/\s+/g, " ").trim();
+      const m = linha.match(RE_LINHA_FATURA);
+      if (!m) continue;
+      const data = parseDataFlex(m[1], hoje);
+      const valor = parseValorFlex(m[3]);
+      const descricao = m[2].replace(/\s*R\$\s*$/i, "").trim();
+      if (!data || valor === null || valor === 0 || valor < 0) continue;
+      if (descricao.length < 2 || RE_NAO_COMPRA.test(norm(descricao))) continue;
+      itens.push({ data, descricao, valor: C.round2(valor) });
+    }
+    return itens;
+  }
+
+  // ------------- Categorização automática (regras sobre as categorias REAIS
+  // do usuário; nada é criado — sem casamento, fica "Sem categoria") --------
+  const REGRAS_CATEGORIA = [
+    [/alimenta/, ["ifood", "rappi", "restaurante", "lanchonete", "padaria", "supermercado",
+      "hipermercado", "atacadao", "assai", "carrefour", "mcdonalds", "mc donalds", "burger king",
+      "pizzaria", "pizza hut", "dominos", "acougue", "hortifruti", "churrascaria", "sushi",
+      "habibs", "outback", "madero", "confeitaria", "sorveteria", "mercado"]],
+    [/transport/, ["uber", "99app", "99 pop", "taxi", "cabify", "combustivel", "posto",
+      "gasolina", "etanol", "ipiranga", "shell", "estacionamento", "estapar", "pedagio",
+      "sem parar", "veloe", "metro", "bilhete unico", "latam", "gol linhas", "azul linhas",
+      "decolar", "passagem aerea"]],
+    [/moradia/, ["aluguel", "condominio", "enel", "light", "cemig", "copel", "cpfl",
+      "sabesp", "cedae", "sanepar", "comgas", "naturgy", "conta de luz", "vivo fibra",
+      "claro net", "net virtua", "tim live", "oi fibra"]],
+    [/saude/, ["farmacia", "drogaria", "drogasil", "drogaraia", "pague menos", "hospital",
+      "clinica", "laboratorio", "fleury", "dentista", "odontolog", "unimed", "amil",
+      "academia", "smart fit", "bluefit"]],
+    [/assinatura/, ["netflix", "spotify", "prime video", "amazon prime", "disney", "hbo",
+      "youtube premium", "deezer", "globoplay", "paramount", "crunchyroll", "icloud",
+      "google one", "apple.com/bill", "xbox game pass", "playstation store"]],
+    [/lazer/, ["cinema", "cinemark", "kinoplex", "steam", "epic games", "teatro", "ingresso",
+      "sympla", "eventim", "hotel", "airbnb", "booking", "academia"]],
+    [/compras/, ["amazon", "mercado livre", "mercadolivre", "shopee", "aliexpress", "shein",
+      "magazine luiza", "magalu", "casas bahia", "americanas", "submarino", "shoptime",
+      "renner", "riachuelo", "zara", "nike", "adidas", "centauro", "kabum", "pichau", "shopping"]],
+    [/educa/, ["udemy", "alura", "coursera", "curso", "escola", "colegio", "faculdade",
+      "universidade", "wizard", "ingles", "mensalidade escolar"]],
+    [/contas|servic/, ["seguro", "tarifa", "anuidade", "iof", "telefone", "celular",
+      "banda larga", "internet", "pacote de servicos"]],
+  ];
+
+  function sugerirCategoria(descricao) {
+    const nd = norm(descricao);
+    const cats = (S.dados?.categorias || []).filter((c) => c.tipo === "despesa" || c.tipo === "ambos");
+    if (!nd || !cats.length) return null;
+    let melhor = null;
+    const considerar = (id, pontos) => { if (id && (!melhor || pontos > melhor.pontos)) melhor = { id, pontos }; };
+    // O nome da própria categoria na descrição é o sinal mais forte.
+    for (const c of cats) {
+      const nc = norm(c.nome);
+      if (nc.length >= 4 && nd.includes(nc)) considerar(c.id, 100 + nc.length);
+    }
+    // Palavras-chave: vence o casamento mais específico (mais longo).
+    for (const [padraoNome, chaves] of REGRAS_CATEGORIA) {
+      const alvo = cats.find((c) => padraoNome.test(norm(c.nome)));
+      if (!alvo) continue;
+      for (const k of chaves) {
+        const nk = norm(k);
+        if (nk && nd.includes(nk)) considerar(alvo.id, nk.length);
+      }
+    }
+    return melhor ? melhor.id : null;
+  }
+
+  // ------------- Possível duplicada: mesmo cartão, mesma data e valor, e
+  // descrição parecida (igualdade normalizada ou alta sobreposição) ---------
+  function descricaoParecida(a, b) {
+    const limpar = (s) => norm(s)
+      .replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, " ")
+      .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const x = limpar(a), y = limpar(b);
+    if (!x || !y) return false;
+    if (x === y || x.includes(y) || y.includes(x)) return true;
+    const tx = new Set(x.split(" ")), ty = new Set(y.split(" "));
+    const inter = [...tx].filter((t) => ty.has(t)).length;
+    return inter / Math.max(tx.size, ty.size) >= 0.6;
+  }
+  function ehDuplicada(item, cartaoId) {
+    return (S.dados?.compras_cartao || []).some((c) =>
+      c.cartao_id === cartaoId && c.data_compra === item.data &&
+      C.round2(c.valor_total) === C.round2(item.valor) &&
+      descricaoParecida(c.descricao, item.descricao));
+  }
+
+  // ------------- Leitura de arquivo (texto com fallback de codificação) ----
+  async function lerTextoArquivo(arquivo) {
+    const buf = await arquivo.arrayBuffer();
+    const utf8 = new TextDecoder("utf-8").decode(buf);
+    if (!utf8.includes("\uFFFD")) return utf8;
+    return new TextDecoder("iso-8859-1").decode(buf); // exports antigos de banco BR
+  }
+
+  // pdf.js carregado do CDN SOMENTE quando um PDF é escolhido (código, não
+  // dados). Versão fixa para o comportamento ser previsível.
+  const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+  let pdfJsPromessa = null;
+  function carregarPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!pdfJsPromessa) {
+      pdfJsPromessa = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = PDFJS_BASE + "pdf.min.js";
+        s.onload = () => {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.js";
+          resolve(window.pdfjsLib);
+        };
+        s.onerror = () => reject(new Error("pdf-indisponivel"));
+        document.head.appendChild(s);
+      });
+    }
+    return pdfJsPromessa;
+  }
+  async function extrairTextoPdf(arquivo) {
+    const lib = await carregarPdfJs();
+    const buf = await arquivo.arrayBuffer();
+    const pdf = await lib.getDocument({ data: buf }).promise;
+    let texto = "";
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const pagina = await pdf.getPage(p);
+      const conteudo = await pagina.getTextContent();
+      // Agrupa os itens por linha (coordenada Y) e ordena por X.
+      const linhas = new Map();
+      for (const item of conteudo.items) {
+        const y = Math.round(item.transform[5]);
+        if (!linhas.has(y)) linhas.set(y, []);
+        linhas.get(y).push({ x: item.transform[4], str: item.str });
+      }
+      const ys = [...linhas.keys()].sort((a, b) => b - a);
+      for (const y of ys) {
+        texto += linhas.get(y).sort((a, b) => a.x - b.x).map((i) => i.str).join(" ") + "\n";
+      }
+    }
+    return texto;
+  }
+
+  // ------------- Modal de importação: 1) arquivo -> 2) revisão -------------
+  let impItens = [];
+  let impCartaoId = null;
+  let impNomeArquivo = "";
+  let impOrigem = "cartoes"; // página de onde o modal foi aberto (pós-importação volta para ela)
+
+  function abrirImportacao(cartaoPre) {
+    impOrigem = paginaAtual;
+    const modal = $("#modal");
+    if (!modal) return;
+    const cartoes = S.dados.cartoes || [];
+    const pre = cartaoPre && cartoes.some((c) => c.id === cartaoPre) ? cartaoPre
+      : (cartoes[0] ? cartoes[0].id : "");
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card largo" role="dialog" aria-modal="true" aria-label="Importar fatura do cartão">
+      <div class="modal-cab"><h3>Importar fatura do cartão</h3>
+        <button class="btn-icone" id="imp-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div id="imp-corpo">
+      ${cartoes.length ? `
+        <div class="campo"><label>Cartão *</label>
+          <select id="imp-cartao">${cartoes.map((c) => `<option value="${c.id}" ${c.id === pre ? "selected" : ""}>${esc(c.nome)}${c.bandeira ? ` · ${esc(c.bandeira)}` : ""}</option>`).join("")}</select></div>
+        <div class="campo" style="margin-top:.9rem"><label>Arquivo da fatura ou do extrato</label>
+          <input type="file" id="imp-arquivo" accept=".csv,.ofx,.pdf,text/csv,application/pdf"></div>
+        <p class="imp-ajuda">${icone("escudo", 15)}<span>O arquivo é lido no seu navegador e <b>não sai do seu aparelho</b>. Nada é importado sem a sua revisão.</span></p>
+        <p class="imp-ajuda"><span>Funciona com o arquivo exportado do app do seu banco (CSV ou OFX). PDF de fatura digital (com texto) também é lido; PDF escaneado ou foto, não.</span></p>
+        <div id="imp-estado"></div>
+        <div class="form-acoes">
+          <button class="btn btn-painel" type="button" id="imp-cancelar">Cancelar</button>
+        </div>` : `
+        <div class="vazio">Nenhum cartão cadastrado ainda. Cadastre um cartão na página de Cartões para importar a fatura dele.</div>
+        <div class="form-acoes"><button class="btn btn-painel" type="button" id="imp-cancelar">Fechar</button></div>`}
+      </div>
+    </div></div>`;
+    const fechar = $("#imp-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+    const cancelar = $("#imp-cancelar"); if (cancelar) cancelar.addEventListener("click", fecharModal);
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    const inp = $("#imp-arquivo");
+    if (inp) inp.addEventListener("change", () => {
+      const arq = inp.files && inp.files[0];
+      inp.value = ""; // permite escolher o mesmo arquivo de novo após um erro
+      if (arq) processarArquivoImp(arq);
+    });
+    prepararDialogo(modal);
+  }
+
+  async function processarArquivoImp(arquivo) {
+    const estado = $("#imp-estado");
+    const sel = $("#imp-cartao");
+    if (!estado || !sel) return;
+    impCartaoId = sel.value;
+    impNomeArquivo = arquivo.name || "arquivo";
+    estado.innerHTML = `<p class="imp-lendo">Lendo arquivo...</p>`;
+    const MSG_PDF = "Não foi possível ler este PDF. Se ele for escaneado (foto), não há texto para ler — exporte o arquivo CSV ou OFX pelo app do seu banco e tente de novo.";
+    try {
+      const nome = impNomeArquivo.toLowerCase();
+      let itens = [];
+      if (nome.endsWith(".pdf")) {
+        let texto = "";
+        try { texto = await extrairTextoPdf(arquivo); } catch (e) { throw new Error(MSG_PDF); }
+        if (!texto || texto.replace(/\s/g, "").length < 40) throw new Error(MSG_PDF);
+        itens = parseTextoFatura(texto); // 0 itens cai no estado vazio abaixo
+      } else if (nome.endsWith(".ofx")) {
+        itens = parseOFX(await lerTextoArquivo(arquivo));
+      } else {
+        itens = parseCSV(await lerTextoArquivo(arquivo));
+      }
+      if (!itens.length) {
+        estado.innerHTML = `<div class="vazio" style="margin-top:1rem">Nenhum lançamento reconhecido neste arquivo. Confira se ele é a fatura ou o extrato exportado do app do banco (CSV, OFX ou PDF com texto).</div>`;
+        return;
+      }
+      impItens = itens.map((it) => ({
+        ...it,
+        incluir: true,
+        categoria_id: sugerirCategoria(it.descricao),
+        duplicada: ehDuplicada(it, impCartaoId),
+      }));
+      renderRevisaoImp();
+    } catch (e) {
+      estado.innerHTML = `<p class="imp-erro">${esc(e.message || "Não foi possível ler o arquivo.")}</p>`;
+    }
+  }
+
+  function renderRevisaoImp() {
+    const corpo = $("#imp-corpo");
+    if (!corpo) return;
+    const cartao = (S.dados.cartoes || []).find((c) => c.id === impCartaoId);
+    corpo.innerHTML = `
+      <p class="imp-resumo"><b>${impItens.length}</b> ${impItens.length === 1 ? "lançamento lido" : "lançamentos lidos"} de
+        <b>${esc(impNomeArquivo)}</b> para o cartão <b>${esc(cartao ? cartao.nome : "")}</b>.
+        Revise as datas, descrições e categorias, e desmarque o que não quiser importar.</p>
+      <div class="tabela-wrap imp-wrap"><table class="imp-tab">
+        <thead><tr><th aria-label="Incluir"></th><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor (R$)</th></tr></thead>
+        <tbody>${impItens.map((it, i) => `
+          <tr data-linha="${i}" class="${it.incluir ? "" : "imp-fora"}">
+            <td><input type="checkbox" class="imp-inc" ${it.incluir ? "checked" : ""} aria-label="Incluir lançamento"></td>
+            <td><input type="date" class="imp-data" value="${it.data}" aria-label="Data da compra"></td>
+            <td><input type="text" class="imp-desc" value="${esc(it.descricao)}" aria-label="Descrição">${it.duplicada ? '<span class="tag-duplicada">possível duplicada</span>' : ""}</td>
+            <td><select class="imp-cat" aria-label="Categoria"><option value="">Sem categoria</option>${opcoesCategorias("despesa", it.categoria_id || "")}</select></td>
+            <td class="num"><input type="number" class="imp-valor" step="0.01" min="0.01" value="${it.valor}" aria-label="Valor"></td>
+          </tr>`).join("")}</tbody>
+      </table></div>
+      <div class="imp-rodape">
+        <span id="imp-total" aria-live="polite"></span>
+        <div class="form-acoes">
+          <button class="btn btn-painel" type="button" id="imp-voltar">Voltar</button>
+          <button class="btn btn-verde" type="button" id="imp-importar">Importar selecionadas</button>
+        </div>
+      </div>`;
+    const tbody = $("tbody", corpo);
+    const sincronizar = (ev) => {
+      const tr = ev.target.closest("tr[data-linha]");
+      if (!tr) return;
+      const it = impItens[Number(tr.dataset.linha)];
+      it.incluir = $(".imp-inc", tr).checked;
+      it.data = $(".imp-data", tr).value;
+      it.descricao = $(".imp-desc", tr).value;
+      it.valor = Number($(".imp-valor", tr).value) || 0;
+      it.categoria_id = $(".imp-cat", tr).value || null;
+      tr.classList.toggle("imp-fora", !it.incluir);
+      atualizarTotalImp();
+    };
+    tbody.addEventListener("input", sincronizar);
+    tbody.addEventListener("change", sincronizar);
+    $("#imp-voltar").addEventListener("click", () => abrirImportacao(impCartaoId));
+    $("#imp-importar").addEventListener("click", (ev) => executarImportacao(ev.currentTarget));
+    atualizarTotalImp();
+  }
+
+  function atualizarTotalImp() {
+    const el = $("#imp-total");
+    if (!el) return;
+    const sel = impItens.filter((i) => i.incluir);
+    const total = C.round2(sel.reduce((a, i) => a + (Number(i.valor) || 0), 0));
+    el.textContent = sel.length
+      ? `${sel.length} ${sel.length === 1 ? "compra selecionada" : "compras selecionadas"} · Total ${fmt(total)}`
+      : "Nenhuma compra selecionada";
+    const btn = $("#imp-importar");
+    if (btn) btn.disabled = !sel.length;
+  }
+
+  async function executarImportacao(btn) {
+    const selecionados = impItens.filter((i) => i.incluir);
+    if (!selecionados.length) { mensagem("Marque pelo menos um lançamento para importar.", "erro"); return; }
+    btn.disabled = true;
+    let ok = 0;
+    const datasImportadas = [];
+    const comprasImportadas = [];
+    try {
+      for (const it of selecionados) {
+        // A fatura já traz a parcela cobrada no mês: entra como lançamento
+        // único (parcelas_total = 1), sem tentar reconstruir a compra
+        // original — a descrição, com "02/10" e tudo, fica como veio.
+        const row = {
+          cartao_id: impCartaoId,
+          descricao: V.texto(it.descricao),
+          valor_total: V.valor(it.valor),
+          data_compra: V.data(it.data, "data da compra"),
+          parcelas_total: 1,
+          categoria_id: it.categoria_id || null,
+        };
+        const criada = await S.insert("compras_cartao", row);
+        datasImportadas.push(row.data_compra);
+        comprasImportadas.push({
+          id: criada && criada.id ? String(criada.id) : null,
+          data: criada && criada.data_compra ? criada.data_compra : row.data_compra,
+          valor: criada && criada.valor_total != null ? Number(criada.valor_total) : row.valor_total,
+        });
+        ok++;
+      }
+    } catch (e) { tratarErro(e); }
+    finally { if (document.contains(btn)) btn.disabled = false; }
+    if (ok) {
+      // Ciclo mensal: registra até que mês este cartão já tem fatura
+      // importada (maior mês da leva; sem datas válidas, o mês corrente).
+      // O registro nunca anda para trás: importar uma fatura atrasada
+      // depois de uma atual não pode recriar uma pendência já resolvida.
+      const meses = datasImportadas.map((d) => String(d).slice(0, 7))
+        .filter((m) => /^\d{4}-\d{2}$/.test(m));
+      const maiorMes = meses.length ? meses.sort()[meses.length - 1] : mesCorrente();
+      const chaveFat = "fatura_mes_" + impCartaoId;
+      const regAnterior = S.config ? S.config[chaveFat] : null;
+      const mesRegistro = regAnterior && regAnterior > maiorMes ? regAnterior : maiorMes;
+      try { await S.saveConfig(chaveFat, mesRegistro); } catch (e) { /* o lembrete é conveniência; a importação já valeu */ }
+      // Histórico por mês: uma entrada por cartão+mês com os ids reais das
+      // compras criadas (os dois modos do Store devolvem a linha inserida).
+      try { await registrarHistoricoFaturas(impCartaoId, comprasImportadas); }
+      catch (e) { /* as compras já foram salvas; o histórico é índice de navegação */ }
+      mensagem(ok === 1 ? "1 compra importada da fatura." : `${ok} compras importadas da fatura.`);
+      fecharModal();
+      // Volta para a página de onde a importação foi aberta (Cartões ou o
+      // Dashboard, pelo banner): a pendência some na hora se resolvida.
+      navegar(impOrigem);
+    }
+  }
+
+  // Exposto para testes automatizados (parsers puros, sem efeito colateral).
+  window.GranaImport = { parseCSV, parseOFX, parseTextoFatura, parseValorFlex, parseDataFlex, sugerirCategoria, mesCorrente, cartoesFaturaPendentes, lerHistoricoFaturas, abrirDetalheFatura };
+
+  // ---------------- Metas ----------------
+  let metaEditando = null;
+
+  function renderMetas() {
+    const d = S.dados;
+    const ed = metaEditando ? d.metas.find((m) => m.id === metaEditando) : null;
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Metas financeiras</h2>
+    <p class="pagina-sub">Defina objetivos, registre depósitos e acompanhe a previsão de conclusão pelo seu ritmo.</p>
+
+    <section class="painel"><h3>${ed ? "Editar meta" : "Nova meta"}</h3>
+      <form id="form-meta">
+        <div class="form-grade">
+          <div class="campo"><label>Nome da meta *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Viagem ao Rio"></div>
+          <div class="campo"><label>Valor objetivo (R$) *</label><input name="valor_objetivo" type="number" step="0.01" min="0.01" required value="${ed?.valor_objetivo ?? ""}"></div>
+          <div class="campo"><label>Data objetivo</label><input name="data_objetivo" type="date" value="${ed?.data_objetivo || ""}"></div>
+          <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}"></div>
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Criar meta"}</button>
+          ${ed ? '<button class="btn btn-painel" type="button" id="meta-cancelar">Cancelar edição</button>' : ""}
+        </div>
+      </form>
+    </section>
+
+    ${d.metas.length ? d.metas.map((m) => {
+      const prev = C.previsaoConclusaoMeta(d, m);
+      const deps = d.depositos_meta.filter((x) => x.meta_id === m.id)
+        .slice().sort((a, b) => (a.data < b.data ? 1 : -1));
+      return `
+      <section class="painel">
+        <div class="meta-cab"><span class="mov-ic">${icone("metas", 18)}</span><h3>${esc(m.nome)}</h3><span class="meta-pct">${String(prev.percentual).replace(".", ",")}%</span></div>
+        ${m.descricao || m.data_objetivo ? `<p style="color:var(--suave);font-size:.88rem;margin:-.35rem 0 .9rem">${esc(m.descricao || "")}${m.data_objetivo ? " · objetivo até " + fmtData(m.data_objetivo) : ""}</p>` : ""}
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:.6rem">
+          <span><b class="positivo">${fmt(prev.acumulado)}</b> de ${fmt(prev.objetivo)}</span>
+          <span style="color:var(--suave)">${String(prev.percentual).replace(".", ",")}% · falta ${fmt(prev.restante)}</span>
+        </div>
+        <div class="progresso" style="margin:.6rem 0"><div style="width:${prev.percentual}%"></div></div>
+        <p style="color:var(--suave);font-size:.9rem">${prev.restante <= 0
+          ? "Meta alcançada."
+          : prev.data_prevista
+            ? `No seu ritmo (${fmt(prev.ritmo_mensal)}/mês em média), a previsão de conclusão é <b style="color:var(--texto)">${fmtData(prev.data_prevista)}</b>.`
+            : "Registre depósitos para eu calcular a previsão de conclusão pelo seu ritmo."}</p>
+
+        <form class="form-deposito" data-meta="${m.id}">
+          <div class="form-grade">
+            <div class="campo"><label>Valor do depósito (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required></div>
+            <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
+            <div class="campo"><label>Observação</label><input name="observacao" placeholder="Ex.: salário do mês"></div>
+          </div>
+          <div class="form-acoes"><button class="btn btn-verde btn-pequeno" type="submit">Registrar depósito</button></div>
+        </form>
+
+        ${deps.length ? `<div class="tabela-wrap"><table style="margin-top:1rem"><thead><tr><th>Data</th><th>Observação</th><th class="num">Valor</th><th></th></tr></thead>
+        <tbody>${deps.map((x) => `<tr><td>${fmtData(x.data)}</td><td>${esc(x.observacao || "")}</td>
+          <td class="num positivo">${fmt(x.valor)}</td>
+          <td><button class="btn btn-perigo btn-pequeno" data-excluir-dep="${x.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+
+        <div class="form-acoes">
+          <button class="btn btn-painel btn-pequeno" data-editar-meta="${m.id}">Editar meta</button>
+          <button class="btn btn-perigo btn-pequeno" data-excluir-meta="${m.id}">Excluir meta</button>
+        </div>
+      </section>`;
+    }).join("") : '<div class="vazio">Nenhuma meta criada. Crie a primeira no formulário acima.</div>'}`;
+
+    $("#form-meta").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const row = {
+          nome: V.texto(fd.get("nome"), "nome da meta"),
+          valor_objetivo: V.valor(fd.get("valor_objetivo")),
+          data_objetivo: fd.get("data_objetivo") ? V.data(fd.get("data_objetivo"), "data objetivo") : null,
+          descricao: fd.get("descricao") || "",
+        };
+        if (metaEditando) { await S.update("metas", metaEditando, row); metaEditando = null; mensagem("Meta atualizada."); }
+        else { await S.insert("metas", row); mensagem("Meta criada."); }
+        renderMetas();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    const cancelar = $("#meta-cancelar");
+    if (cancelar) cancelar.addEventListener("click", () => { metaEditando = null; renderMetas(); });
+    $$(".form-deposito").forEach((f) => f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        await S.insert("depositos_meta", {
+          meta_id: f.dataset.meta,
+          valor: V.valor(fd.get("valor")),
+          data: V.data(fd.get("data")),
+          observacao: fd.get("observacao") || "",
+        });
+        mensagem("Depósito registrado.");
+        renderMetas();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    }));
+    $$("[data-excluir-dep]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir depósito", "O depósito sai da meta e o valor acumulado é recalculado. Essa ação não pode ser desfeita.", "Excluir depósito"))) return;
+      try { await S.remove("depositos_meta", b.dataset.excluirDep); renderMetas(); }
+      catch (e) { tratarErro(e); }
+    }));
+    $$("[data-editar-meta]").forEach((b) => b.addEventListener("click", () => { metaEditando = b.dataset.editarMeta; renderMetas(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    $$("[data-excluir-meta]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir meta", "A meta e todos os depósitos dela são excluídos. Essa ação não pode ser desfeita.", "Excluir meta"))) return;
+      try { await S.remove("metas", b.dataset.excluirMeta); mensagem("Meta excluída."); renderMetas(); }
+      catch (e) { tratarErro(e); }
+    }));
+  }
+
+  // ---------------- Relatórios ----------------
+  function baixarCSV(nome, linhas) {
+    const csv = linhas.map((l) => l.map((c) => {
+      const s = String(c ?? "");
+      return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }).join(";")).join("\r\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  const numBR = (v) => String(C.round2(v)).replace(".", ",");
+
+  function renderRelatorios() {
+    const d = S.dados;
+    const hoje = new Date();
+    const mes = C.totaisDoMes(d);
+    const anoIni = `${hoje.getFullYear()}-01-01`, anoFim = `${hoje.getFullYear()}-12-31`;
+    const anoRec = C.totalReceitas(d.receitas, anoIni, anoFim);
+    const anoDes = C.totalDespesas(d.despesas, anoIni, anoFim);
+    const catsDes = C.porCategoria(d.despesas, d.categorias, mes.inicio, mes.fim);
+    const catsRec = C.porCategoria(d.receitas, d.categorias, mes.inicio, mes.fim);
+    const serie = C.serieMensal(d, 12);
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Relatórios</h2>
+    <p class="pagina-sub">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
+
+    <div class="extrato" role="group" aria-label="Resumo do mês e do ano">
+      <div class="extrato-item"><div class="rotulo">Receitas do mês</div><div class="valor positivo">${fmt(mes.receitas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
+      <div class="extrato-item"><div class="rotulo">Despesas do mês</div><div class="valor negativo">${fmt(mes.despesas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
+      <div class="extrato-item"><div class="rotulo">Receitas do ano</div><div class="valor positivo">${fmt(anoRec)}</div><div class="extra">${hoje.getFullYear()}</div></div>
+      <div class="extrato-item"><div class="rotulo">Despesas do ano</div><div class="valor negativo">${fmt(anoDes)}</div><div class="extra">${hoje.getFullYear()}</div></div>
+    </div>
+
+    <section class="painel"><h3>Histórico mensal <span class="sub">(12 meses)</span></h3>
+      ${graficoFluxoSVG(serie)}</section>
+
+    <div class="grid2">
+      <section class="painel"><h3>Despesas por categoria <span class="sub">(mês atual)</span></h3>
+        ${catsDes.length ? `<div class="tabela-wrap"><table><thead><tr><th>Categoria</th><th class="num">Total</th></tr></thead><tbody>${catsDes.map((c) => `<tr><td>${esc(c.categoria)}</td><td class="num">${fmt(c.total)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="vazio">Sem despesas no mês. Quando você registrar uma despesa, o resumo por categoria aparece aqui.</div>'}
+      </section>
+      <section class="painel"><h3>Receitas por categoria <span class="sub">(mês atual)</span></h3>
+        ${catsRec.length ? `<div class="tabela-wrap"><table><thead><tr><th>Categoria</th><th class="num">Total</th></tr></thead><tbody>${catsRec.map((c) => `<tr><td>${esc(c.categoria)}</td><td class="num">${fmt(c.total)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="vazio">Sem receitas no mês. Quando você registrar uma receita, o resumo por categoria aparece aqui.</div>'}
+      </section>
+    </div>
+
+    <section class="painel"><h3>Cartões</h3>
+      ${d.cartoes.length ? `<div class="tabela-wrap"><table><thead><tr><th>Cartão</th><th class="num">Limite</th><th class="num">Usado</th><th class="num">Disponível</th></tr></thead>
+      <tbody>${d.cartoes.map((c) => `<tr><td>${esc(c.nome)}</td><td class="num">${fmt(c.limite_total)}</td>
+        <td class="num">${fmt(C.totalComprasCartao(d, c.id))}</td><td class="num">${fmt(C.limiteDisponivel(d, c))}</td></tr>`).join("")}</tbody></table></div>`
+      : '<div class="vazio">Nenhum cartão cadastrado. Cadastre um na página Cartões para acompanhar limite e fatura aqui.</div>'}
+    </section>
+
+    <section class="painel"><h3>Metas</h3>
+      ${d.metas.length ? `<div class="tabela-wrap"><table><thead><tr><th>Meta</th><th class="num">Objetivo</th><th class="num">Acumulado</th><th class="num">%</th><th>Previsão</th></tr></thead>
+      <tbody>${d.metas.map((m) => { const p = C.previsaoConclusaoMeta(d, m); return `<tr><td>${esc(m.nome)}</td>
+        <td class="num">${fmt(p.objetivo)}</td><td class="num">${fmt(p.acumulado)}</td>
+        <td class="num">${String(p.percentual).replace(".", ",")}%</td><td>${p.data_prevista ? fmtData(p.data_prevista) : "—"}</td></tr>`; }).join("")}</tbody></table></div>`
+      : '<div class="vazio">Nenhuma meta cadastrada. Crie uma na página Metas para acompanhar objetivo e previsão aqui.</div>'}
+    </section>
+
+    <section class="painel"><h3>Exportar</h3>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+        <button class="btn btn-verde" id="exp-mov">Movimentações (CSV)</button>
+        <button class="btn btn-painel" id="exp-cat">Por categoria (CSV)</button>
+        <button class="btn btn-painel" id="exp-anual">Resumo anual (CSV)</button>
+        <button class="btn btn-painel" id="btn-imprimir" type="button">Imprimir / PDF</button>
+      </div>
+    </section>`;
+
+    $("#btn-imprimir").addEventListener("click", () => window.print());
+    $("#exp-mov").addEventListener("click", () => {
+      const linhas = [["Tipo", "Data", "Descrição", "Categoria", "Valor (R$)"]];
+      d.receitas.forEach((r) => linhas.push(["Receita", fmtData(r.data), r.descricao, nomeCategoria(r.categoria_id), numBR(r.valor)]));
+      d.despesas.forEach((x) => linhas.push(["Despesa", fmtData(x.data), x.descricao, nomeCategoria(x.categoria_id), numBR(-x.valor)]));
+      baixarCSV("poupai-movimentacoes.csv", linhas);
+    });
+    $("#exp-cat").addEventListener("click", () => {
+      const linhas = [["Categoria", "Receitas (R$)", "Despesas (R$)"]];
+      const nomes = new Set([...catsRec, ...catsDes].map((c) => c.categoria));
+      nomes.forEach((n) => linhas.push([n,
+        numBR((catsRec.find((c) => c.categoria === n) || {}).total || 0),
+        numBR((catsDes.find((c) => c.categoria === n) || {}).total || 0)]));
+      baixarCSV("poupai-por-categoria.csv", linhas);
+    });
+    $("#exp-anual").addEventListener("click", () => {
+      const linhas = [["Mês", "Receitas (R$)", "Despesas (R$)", "Resultado (R$)"]];
+      serie.forEach((s) => linhas.push([`${MESES[s.mes - 1]}/${s.ano}`, numBR(s.receitas), numBR(s.despesas), numBR(s.resultado)]));
+      baixarCSV("poupai-resumo-mensal.csv", linhas);
+    });
+  }
+
+  // ---------------- PoupaBot ----------------
+  const SUGESTOES = ["Quanto gastei este mês?", "Qual foi minha maior despesa?",
+    "Quanto recebi nos últimos três meses?", "Quais categorias mais consumiram meu dinheiro?",
+    "Como está minha evolução financeira?", "Como estão minhas metas?",
+    "Tenho contas a vencer?", "Me dá um resumo do mês"];
+
+  const horaDe = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  };
+  const horaAgora = () => horaDe(new Date().toISOString());
+
+  // ----- Tipografia das respostas do bot -----
+  // O texto de js/bot.js é INTOCÁVEL: aqui ele só ganha forma. Nada é
+  // resumido, reescrito ou acrescentado — o conteúdo é montado com nós de
+  // texto (nunca innerHTML com o texto cru) e apenas os trechos de valor
+  // ("R$ 1.234,56") recebem um <span> de destaque. A cor segue o rótulo da
+  // própria frase (receita = verde, despesa = vermelho sóbrio, saldo e
+  // resultado = conforme o sinal do valor); sem rótulo claro, o destaque
+  // é neutro (peso + números tabulares).
+  function classeValor(trechoAntes, valor) {
+    const a = norm(trechoAntes);
+    const iNeg = Math.max(a.lastIndexOf("despesa"), a.lastIndexOf("gastei"),
+      a.lastIndexOf("gasto"), a.lastIndexOf("consumiu"));
+    const iPos = Math.max(a.lastIndexOf("receita"), a.lastIndexOf("recebeu"),
+      a.lastIndexOf("recebi"), a.lastIndexOf("entrou"));
+    const iSinal = Math.max(a.lastIndexOf("saldo"), a.lastIndexOf("resultado"),
+      a.lastIndexOf("sobrou"), a.lastIndexOf("guardou"));
+    const maior = Math.max(iNeg, iPos, iSinal);
+    if (maior < 0) return "";
+    if (maior === iNeg) return "neg";
+    if (maior === iPos) return "pos";
+    return valor.trim().startsWith("-") ? "neg" : "pos";
+  }
+  function textoComValores(texto) {
+    const frag = document.createDocumentFragment();
+    const re = /-?R\$\s?\d[\d.]*,\d{2}/g;
+    let ultimo = 0;
+    for (const m of texto.matchAll(re)) {
+      if (m.index > ultimo) frag.appendChild(document.createTextNode(texto.slice(ultimo, m.index)));
+      const span = document.createElement("span");
+      const cls = classeValor(texto.slice(0, m.index), m[0]);
+      span.className = "valor" + (cls ? " " + cls : "");
+      span.textContent = m[0];
+      frag.appendChild(span);
+      ultimo = m.index + m[0].length;
+    }
+    if (ultimo < texto.length) frag.appendChild(document.createTextNode(texto.slice(ultimo)));
+    return frag;
+  }
+  function formatarResposta(texto) {
+    const frag = document.createDocumentFragment();
+    for (const bruta of String(texto).split("\n")) {
+      const linha = bruta.trim();
+      if (!linha) continue;
+      const item = linha.match(/^(•|\d+\.)\s+(.*)$/);
+      const conteudo = item ? item[2] : linha;
+      // Item "rótulo: valor" com o valor no fim vira linha de extrato:
+      // rótulo à esquerda, valor alinhado à direita. O texto é o mesmo —
+      // marcador, rótulo, separador e valor, sem tirar nem pôr.
+      const lv = item && conteudo.match(/^(.+?)\s*([:—])\s*(-?R\$\s?\d[\d.]*,\d{2})$/);
+      if (lv) {
+        const div = document.createElement("div");
+        div.className = "resp-linha";
+        const rot = document.createElement("span");
+        rot.className = "resp-rotulo";
+        rot.textContent = `${item[1]} ${lv[1]}${lv[2]}`;
+        const val = document.createElement("span");
+        const cls = classeValor(lv[1], lv[3]);
+        val.className = "valor" + (cls ? " " + cls : "");
+        val.textContent = lv[3];
+        div.appendChild(rot);
+        div.appendChild(val);
+        frag.appendChild(div);
+      } else {
+        const p = document.createElement("p");
+        p.className = item ? "resp-item" : "resp-p";
+        p.appendChild(textoComValores(linha));
+        frag.appendChild(p);
+      }
+    }
+    return frag;
+  }
+
+  function bolha(quem, texto, hora) {
+    const linhaEl = document.createElement("div");
+    linhaEl.className = "msg " + quem;
+    if (quem === "bot") {
+      const av = document.createElement("img");
+      av.className = "msg-avatar";
+      av.src = "assets/poupabot-avatar.png";
+      av.alt = "";
+      linhaEl.appendChild(av);
+    }
+    const b = document.createElement("div");
+    b.className = "bolha " + quem;
+    const corpo = document.createElement("div");
+    corpo.className = "bolha-corpo";
+    if (quem === "bot") corpo.appendChild(formatarResposta(texto));
+    else corpo.textContent = texto;
+    b.appendChild(corpo);
+    if (hora) {
+      const h = document.createElement("div");
+      h.className = "msg-hora";
+      h.textContent = hora;
+      b.appendChild(h);
+    }
+    linhaEl.appendChild(b);
+    return linhaEl;
+  }
+
+  // Indicador de digitação: três pontinhos discretos na bolha do bot,
+  // apenas a transição visual do envio (a resposta em si é instantânea).
+  function bolhaDigitando() {
+    const linhaEl = document.createElement("div");
+    linhaEl.className = "msg bot";
+    const av = document.createElement("img");
+    av.className = "msg-avatar";
+    av.src = "assets/poupabot-avatar.png";
+    av.alt = "";
+    const b = document.createElement("div");
+    b.className = "bolha bot digitando";
+    b.setAttribute("aria-label", "PoupaBot está consultando seus dados");
+    b.innerHTML = `<span class="pontos" aria-hidden="true"><span></span><span></span><span></span></span>`;
+    linhaEl.appendChild(av);
+    linhaEl.appendChild(b);
+    return linhaEl;
+  }
+
+  // ---------------- PoupaBot flutuante ----------------
+  // O assistente não é mais uma página: é um botão + painel montados UMA
+  // vez dentro de #bot-flut (fora do #pagina). Como o navegar() nunca
+  // toca nesse contêiner, o painel continua aberto — e a conversa
+  // intacta — ao trocar de página. O histórico continua vindo de
+  // S.dados.conversas_granabot (Store), a mesma fonte de sempre.
+  let botMontado = false;
+  let botAberto = false;
+
+  function montarBotFlutuante() {
+    if (botMontado) return;
+    const caixa = $("#bot-flut");
+    if (!caixa) return;
+    botMontado = true;
+    caixa.innerHTML = `
+    <section class="bot-painel" id="bot-painel" role="dialog" aria-label="PoupaBot, assistente financeiro" hidden>
+      <div class="chat-cab bot-cab">
+        <img src="assets/poupabot-avatar.png" alt="">
+        <div class="chat-cab-txt"><b>PoupaBot</b><span>Online · responde com os seus dados</span></div>
+        <button class="btn-icone" id="chat-limpar" type="button" title="Limpar histórico" aria-label="Limpar histórico">${icone("lixeira", 18)}</button>
+        <button class="btn-icone" id="bot-min" type="button" title="Minimizar" aria-label="Minimizar conversa">${icone("chevron", 18)}</button>
+        <button class="btn-icone" id="bot-fechar" type="button" title="Fechar" aria-label="Fechar conversa">${icone("x", 18)}</button>
+      </div>
+      <div class="chat-historico" id="chat-hist"></div>
+      <div class="chat-sugestoes" id="chat-sugestoes" hidden>${SUGESTOES.map((s) => `<button class="chip" data-sugestao="${esc(s)}" type="button">${esc(s)}</button>`).join("")}</div>
+      <form class="chat-envio" id="chat-form">
+        <div class="chat-campo">
+          <textarea id="chat-input" rows="1" placeholder="Pergunte algo sobre suas finanças..." autocomplete="off" aria-label="Pergunte algo sobre suas finanças"></textarea>
+          <button class="chat-enviar" type="submit" title="Enviar" aria-label="Enviar pergunta">${icone("enviar", 18)}</button>
+        </div>
+      </form>
+    </section>
+    <button class="bot-fab" id="bot-fab" type="button" aria-label="Fale com a PoupaBot" aria-expanded="false" title="Fale com a PoupaBot">
+      <img src="assets/poupabot-avatar.png" alt="">
+      <span class="bot-online" aria-hidden="true"></span>
+      <span class="bot-dica" aria-hidden="true">Fale com a PoupaBot</span>
+    </button>`;
+
+    const input = $("#chat-input");
+    const form = $("#chat-form");
+    // Textarea que cresce com o texto (até o teto do CSS) e volta ao
+    // tamanho de uma linha após o envio.
+    function ajustarAltura() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    }
+    input.addEventListener("input", ajustarAltura);
+    // Enter envia; Shift+Enter quebra a linha.
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        if (form.requestSubmit) form.requestSubmit();
+        else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      }
+    });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const texto = input.value;
+      input.value = "";
+      input.style.height = "auto";
+      try { await perguntarBot(texto); } finally { liberar(); }
+    });
+    // Sugestões (grade do vazio e fileira compacta) por delegação: os
+    // botões são recriados a cada renderização do histórico, o ouvinte é um só.
+    caixa.addEventListener("click", (ev) => {
+      const b = ev.target.closest ? ev.target.closest("[data-sugestao]") : null;
+      if (b) perguntarBot(b.dataset.sugestao);
+    });
+    $("#chat-limpar").addEventListener("click", async () => {
+      if (!(await confirmarAcao("Limpar o histórico", "Todas as conversas com a PoupaBot são apagadas. Essa ação não pode ser desfeita.", "Limpar histórico"))) return;
+      try { await S.limparConversas(); renderHistoricoBot(); }
+      catch (e) { tratarErro(e); }
+    });
+    $("#bot-fab").addEventListener("click", alternarBot);
+    $("#bot-min").addEventListener("click", fecharBot);
+    $("#bot-fechar").addEventListener("click", fecharBot);
+  }
+
+  // (Re)desenha o histórico a partir de S.dados.conversas_granabot —
+  // chamado na montagem, ao entrar no app e após limpar o histórico.
+  // Durante a navegação ninguém chama isto: o DOM do painel persiste.
+  function renderHistoricoBot() {
+    const hist = $("#chat-hist");
+    if (!hist) return;
+    const conversas = (S.dados.conversas_granabot || []).slice()
+      .sort((a, b) => (a.criado_em < b.criado_em ? -1 : 1));
+    const vazio = !conversas.length;
+    hist.innerHTML = "";
+    if (vazio) {
+      // Estado vazio: saudação curta + grade de perguntas frequentes.
+      // Com a conversa em andamento, a grade sai do histórico e as
+      // sugestões viram a fileira compacta acima do campo de entrada.
+      const bloco = document.createElement("div");
+      bloco.className = "chat-vazio";
+      bloco.id = "chat-vazio";
+      bloco.innerHTML = `
+        <p class="chat-vazio-ola">Oi! Eu sou a PoupaBot. Pergunte sobre seus gastos, receitas, metas ou contas a vencer — respondo só com os seus números reais.</p>
+        <h3>Perguntas frequentes</h3>
+        <div class="sugestoes-grade">${SUGESTOES.map((s) => `<button class="sugestao-card" data-sugestao="${esc(s)}" type="button">${esc(s)}</button>`).join("")}</div>`;
+      hist.appendChild(bloco);
+    }
+    conversas.forEach((c) => {
+      const hora = horaDe(c.criado_em);
+      hist.appendChild(bolha("user", c.pergunta, hora));
+      hist.appendChild(bolha("bot", c.resposta, hora));
+    });
+    const fileira = $("#chat-sugestoes");
+    if (fileira) fileira.hidden = vazio;
+    hist.scrollTop = hist.scrollHeight;
+  }
+
+  async function perguntarBot(texto) {
+    const pergunta = String(texto || "").trim();
+    if (!pergunta) return;
+    const hist = $("#chat-hist");
+    if (!hist) return;
+    const blocoVazio = $("#chat-vazio");
+    if (blocoVazio) {
+      blocoVazio.remove();
+      const fileira = $("#chat-sugestoes");
+      if (fileira) fileira.hidden = false;
+    }
+    const hora = horaAgora();
+    hist.appendChild(bolha("user", pergunta, hora));
+    const digitando = bolhaDigitando();
+    hist.appendChild(digitando);
+    hist.scrollTop = hist.scrollHeight;
+    const inicio = Date.now();
+    const resposta = window.GranaBot.responder(S.dados, pergunta);
+    // O indicador é só a transição visual do envio: se a resposta
+    // (instantânea) chegar antes de ~350ms, ela aguarda esse mínimo
+    // para a bolha não "piscar". Nunca passa de ~400ms no total.
+    const espera = 350 - (Date.now() - inicio);
+    if (espera > 0) await new Promise((r) => setTimeout(r, espera));
+    digitando.replaceWith(bolha("bot", resposta, hora));
+    try { await S.addConversa(pergunta, resposta); } catch (e) { /* histórico é opcional */ }
+    hist.scrollTop = hist.scrollHeight;
+  }
+
+  function abrirBot() {
+    const painel = $("#bot-painel");
+    if (!painel || botAberto) return;
+    botAberto = true;
+    painel.hidden = false;
+    const fab = $("#bot-fab");
+    if (fab) fab.setAttribute("aria-expanded", "true");
+    const hist = $("#chat-hist");
+    if (hist) hist.scrollTop = hist.scrollHeight;
+    const input = $("#chat-input");
+    if (input) input.focus();
+  }
+
+  // Minimizar, fechar e Esc têm o mesmo efeito: o painel recolhe e a
+  // conversa fica como está. O foco volta para o botão flutuante —
+  // exceto quando o widget inteiro está oculto (tela de login/logout).
+  function fecharBot() {
+    const painel = $("#bot-painel");
+    if (!painel || !botAberto) return;
+    botAberto = false;
+    painel.hidden = true;
+    const fab = $("#bot-fab");
+    if (fab) fab.setAttribute("aria-expanded", "false");
+    const caixa = $("#bot-flut");
+    if (fab && caixa && !caixa.hidden) fab.focus();
+  }
+
+  function alternarBot() { if (botAberto) fecharBot(); else abrirBot(); }
+
+  // ---------------- PWA: instalação do app ----------------
+  // A infraestrutura (manifest + service worker) torna o Poupaí
+  // instalável, mas a OFERTA de instalação depende do navegador: o Chrome
+  // dispara beforeinstallprompt; o Safari instala por Compartilhar →
+  // "Adicionar à Tela de Início"; e navegadores internos de apps sociais
+  // (WhatsApp, Instagram…) não instalam nada. Depender só do
+  // beforeinstallprompt escondia a opção de quase todo mundo. Por isso a
+  // entrada "Instalar o Poupaí" é PERMANENTE (rodapé da sidebar e folha
+  // "Mais") e abre um painel que mostra o caminho certo para o ambiente
+  // detectado — sem prometer o que o navegador não faz.
+  let promptInstalar = null;
+  let instaladoNaSessao = false;
+  function appInstalado() {
+    return instaladoNaSessao ||
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
+  }
+  function ambienteInstalacao() {
+    const ua = navigator.userAgent || "";
+    const ios = /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const android = /android/i.test(ua);
+    // Navegadores internos de apps sociais nunca oferecem instalação.
+    const emAppInterno = /whatsapp|fbav|fban|instagram|snapchat|musical_ly|line\//i.test(ua);
+    return { ios, android, emAppInterno };
+  }
+  // As entradas permanentes somem quando o app já está instalado.
+  function atualizarEntradasInstalacao() {
+    const b = $("#btn-instalar-app");
+    if (b) b.hidden = appInstalado();
+  }
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    promptInstalar = ev;
+    atualizarEntradasInstalacao();
+  });
+  window.addEventListener("appinstalled", () => {
+    instaladoNaSessao = true;
+    promptInstalar = null;
+    atualizarEntradasInstalacao();
+    // Se o painel estiver aberto, ele passa a mostrar o estado instalado.
+    if ($("#modal .instalar-card")) abrirInstalacao();
+  });
+
+  // Painel de instalação: mesmo sistema de modal dos demais diálogos
+  // (scrim, foco que entra, Esc/fundo fecham, foco devolvido ao fechar).
+  // O conteúdo muda conforme o ambiente detectado.
+  function abrirInstalacao() {
+    const modal = $("#modal");
+    if (!modal) return;
+    const amb = ambienteInstalacao();
+    const endereco = location.origin + location.pathname;
+    let corpo;
+    if (appInstalado()) {
+      corpo = `<p class="confirm-txt">O Poupaí já está instalado neste aparelho — ele abre direto da sua tela inicial, como aplicativo.</p>
+        <div class="form-acoes"><button class="btn btn-verde" type="button" id="inst-fechar">Fechar</button></div>`;
+    } else if (promptInstalar) {
+      corpo = `<p class="confirm-txt">Instale o Poupaí para abrir direto da tela inicial, em tela cheia, sem precisar digitar o endereço no navegador.</p>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="button" id="inst-agora">Instalar agora</button>
+          <button class="btn btn-painel" type="button" id="inst-fechar">Agora não</button>
+        </div>`;
+    } else if (amb.ios && amb.emAppInterno) {
+      corpo = `<p class="confirm-txt">Você está navegando <b>dentro de outro aplicativo</b>, e esse navegador não instala aplicativos. Abra o Poupaí no Safari primeiro:</p>
+        <ol class="inst-passos">
+          <li>Toque em <b>Compartilhar</b> e em <b>“Abrir no Safari”</b>.</li>
+          <li>No Safari, toque em <b>Compartilhar</b> — o quadrado com a seta para cima.</li>
+          <li>Toque em <b>“Adicionar à Tela de Início”</b> e confirme em <b>Adicionar</b>.</li>
+        </ol>
+        <div class="form-acoes"><button class="btn btn-verde" type="button" id="inst-fechar">Entendi</button></div>`;
+    } else if (amb.ios) {
+      corpo = `<p class="confirm-txt">No iPhone ou iPad, a instalação é feita pelo Safari, em três toques:</p>
+        <ol class="inst-passos">
+          <li>Toque em <b>Compartilhar</b> — o quadrado com a seta para cima, na barra do Safari.</li>
+          <li>Toque em <b>“Adicionar à Tela de Início”</b>.</li>
+          <li>Confirme em <b>Adicionar</b>. O Poupaí aparece na tela inicial como aplicativo.</li>
+        </ol>
+        <div class="form-acoes"><button class="btn btn-verde" type="button" id="inst-fechar">Entendi</button></div>`;
+    } else if (amb.emAppInterno) {
+      corpo = `<p class="confirm-txt">Você está navegando <b>dentro de outro aplicativo</b> (como o WhatsApp), e esse navegador não instala aplicativos. Para instalar o Poupaí:</p>
+        <ol class="inst-passos">
+          <li>Toque nos <b>três pontos</b> no topo da tela e em <b>“Abrir no Chrome”</b> — ou copie o endereço abaixo e cole no Chrome.</li>
+          <li>No Chrome, toque no menu <b>⋮</b> e em <b>“Instalar app”</b>.</li>
+        </ol>
+        <div class="inst-endereco"><code id="inst-url">${esc(endereco)}</code></div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="button" id="inst-copiar">Copiar endereço do site</button>
+          <button class="btn btn-painel" type="button" id="inst-fechar">Fechar</button>
+        </div>`;
+    } else if (amb.android) {
+      corpo = `<p class="confirm-txt">Para instalar neste aparelho:</p>
+        <ol class="inst-passos">
+          <li>Toque no menu <b>⋮</b> do navegador, no canto da tela.</li>
+          <li>Toque em <b>“Instalar app”</b> (ou “Adicionar à tela inicial”) e confirme.</li>
+        </ol>
+        <div class="form-acoes"><button class="btn btn-verde" type="button" id="inst-fechar">Entendi</button></div>`;
+    } else {
+      corpo = `<p class="confirm-txt">Para instalar no computador, use o <b>ícone de instalação na barra de endereços</b> do navegador (à direita do endereço) ou o menu do navegador → <b>“Instalar Poupaí”</b>. Se a opção não aparecer, este navegador não oferece instalação — o Poupaí continua funcionando normalmente por aqui.</p>
+        <div class="form-acoes"><button class="btn btn-verde" type="button" id="inst-fechar">Entendi</button></div>`;
+    }
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card instalar-card" role="dialog" aria-modal="true" aria-label="Instalar o Poupaí">
+      <div class="modal-cab"><h3>Instalar o Poupaí</h3>
+        <button class="btn-icone" type="button" id="inst-x" aria-label="Fechar">${icone("x", 18)}</button></div>
+      ${corpo}
+    </div></div>`;
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    const fechar = $("#inst-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+    const xis = $("#inst-x"); if (xis) xis.addEventListener("click", fecharModal);
+    const agora = $("#inst-agora");
+    if (agora) agora.addEventListener("click", async () => {
+      if (!promptInstalar) { fecharModal(); return; }
+      const evPrompt = promptInstalar;
+      promptInstalar = null;
+      evPrompt.prompt();
+      let aceito = false;
+      try {
+        const escolha = await evPrompt.userChoice;
+        aceito = !!(escolha && escolha.outcome === "accepted");
+      } catch (e) { /* usuário fechou o convite do navegador */ }
+      fecharModal();
+      if (aceito) {
+        instaladoNaSessao = true;
+        atualizarEntradasInstalacao();
+        mensagem("Poupaí instalado. Ele aparece na sua tela inicial.");
+      }
+    });
+    const copiar = $("#inst-copiar");
+    if (copiar) copiar.addEventListener("click", async () => {
+      const url = ($("#inst-url") || {}).textContent || endereco;
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(url);
+          ok = true;
+        }
+      } catch (e) { /* sem acesso à área de transferência: tenta o fallback */ }
+      if (!ok) {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        try { ok = !!document.execCommand("copy"); } catch (e) { ok = false; }
+        ta.remove();
+      }
+      mensagem(ok
+        ? "Endereço copiado. Cole no Chrome para instalar o Poupaí."
+        : "Não foi possível copiar automaticamente — o endereço está no painel, é só copiar manualmente.",
+        ok ? "ok" : "erro");
+    });
+    prepararDialogo(modal);
+  }
+
+  // ---------------- Configurações ----------------
+  function renderConfig() {
+    const planoAtual = S.profile?.plano || "essencial";
+    const partesCfg = (S.profile?.nome || "").trim().split(/\s+/).filter(Boolean);
+    const iniciaisCfg = partesCfg.length >= 2
+      ? (partesCfg[0][0] + partesCfg[partesCfg.length - 1][0]).toUpperCase()
+      : (partesCfg[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Configurações</h2>
+    <p class="pagina-sub">${S.modo === "supabase"
+      ? "Conta conectada ao Supabase. Seus dados ficam no seu projeto, protegidos por RLS."
+      : "Modo local ativo: os dados ficam neste navegador (localStorage)."}</p>
+
+    <section class="painel"><h3>Meu perfil</h3>
+      <div class="perfil-cab">
+        <span class="avatar-iniciais" aria-hidden="true">${esc(iniciaisCfg)}</span>
+        <div class="perfil-txt"><b>${esc(S.profile?.nome || S.profile?.email || "")}</b><span>Plano ${esc(planoAtual)}</span></div>
+      </div>
+      <form id="form-perfil">
+        <div class="form-grade">
+          <div class="campo"><label>Nome</label><input name="nome" value="${esc(S.profile?.nome || "")}" placeholder="Seu nome"></div>
+          <div class="campo"><label>E-mail</label><input value="${esc(S.profile?.email || "")}" disabled></div>
+        </div>
+        <div class="form-acoes"><button class="btn btn-verde" type="submit">Salvar perfil</button></div>
+      </form>
+    </section>
+
+    <section class="painel"><h3>Minha assinatura <span class="sub">— registro do plano, sem cobrança por enquanto</span></h3>
+      <div class="planos">
+        ${PLANOS.map((pl) => `
+        <div class="plano ${planoAtual === pl.id ? "destaque" : ""}">
+          <h4>${pl.nome}</h4>
+          <div class="preco">${pl.preco === 0 ? "Grátis" : fmt(pl.preco) + "<small>/mês</small>"}</div>
+          ${planoAtual === pl.id ? '<span class="tag tag-paga">Plano atual</span>'
+            : `<button class="btn btn-painel btn-pequeno" data-plano="${pl.id}">Escolher ${pl.nome}</button>`}
+        </div>`).join("")}
+      </div>
+      <p class="texto-nota" style="margin-top:1rem">A cobrança recorrente via Mercado Pago será ligada na etapa de publicação. Por enquanto, nenhuma cobrança é feita.</p>
+    </section>
+
+    <section class="painel"><h3>Aplicativo</h3>
+      ${appInstalado()
+        ? '<p style="color:var(--suave)">O Poupaí já está instalado neste aparelho — ele abre direto da sua tela inicial, como aplicativo.</p>'
+        : `<p style="color:var(--suave);margin-bottom:1rem">Instale o Poupaí na tela inicial do celular ou do computador para abrir como aplicativo, sem precisar digitar o endereço no navegador.</p>
+           <button class="btn btn-verde" id="btn-abrir-instalacao" type="button">Instalar o Poupaí</button>
+           <p class="texto-nota" style="margin-top:.7rem">O painel de instalação mostra o passo a passo certo para o seu aparelho e navegador — inclusive quando você está navegando dentro de outro aplicativo, como o WhatsApp.</p>`}
+    </section>
+
+    <section class="painel"><h3>Meus dados</h3>
+      <p style="color:var(--suave);margin-bottom:1rem">Baixe uma cópia dos seus dados quando quiser: backup completo em JSON (para guardar ou migrar) ou as movimentações em CSV (abre no Excel). Os arquivos são gerados aqui no seu navegador e contêm só os seus lançamentos — nunca senhas, tokens ou sessão.</p>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+        <button class="btn btn-verde" id="btn-backup">Baixar backup completo (JSON)</button>
+        <button class="btn btn-painel" id="btn-csv-dados">Exportar movimentações (CSV)</button>
+        ${S.modo === "local" ? '<button class="btn btn-perigo" id="btn-apagar-local">Apagar todos os dados locais</button>' : ""}
+      </div>
+    </section>`;
+
+    $("#form-perfil").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        await S.saveProfile({ nome: String(fd.get("nome") || "").trim() });
+        await S.saveConfig("nome_usuario", String(fd.get("nome") || "").trim());
+        mensagem("Perfil salvo.");
+        montarUsuarioInfo();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    $$("[data-plano]").forEach((b) => b.addEventListener("click", async () => {
+      try {
+        await S.saveProfile({ plano: b.dataset.plano });
+        mensagem(`Plano registrado: ${b.dataset.plano}. Nenhuma cobrança foi feita.`);
+        renderConfig();
+      } catch (e) { tratarErro(e); }
+    }));
+    const btnAbrirInstalacao = $("#btn-abrir-instalacao");
+    if (btnAbrirInstalacao) btnAbrirInstalacao.addEventListener("click", abrirInstalacao);
+    $("#btn-backup").addEventListener("click", () => {
+      const d = S.dados;
+      const backup = {
+        aplicativo: "Poupaí",
+        exportado_em: new Date().toISOString(),
+        usuario: {
+          nome: S.profile?.nome || "", email: S.profile?.email || "",
+          plano: S.profile?.plano || "essencial",
+        },
+        categorias: d.categorias || [], receitas: d.receitas || [],
+        despesas: d.despesas || [], cartoes: d.cartoes || [],
+        compras_cartao: d.compras_cartao || [], metas: d.metas || [],
+        depositos_meta: d.depositos_meta || [], configuracoes: d.configuracoes || [],
+      };
+      baixarArquivo(`poupai-backup-${hojeISO()}.json`,
+        JSON.stringify(backup, null, 2), "application/json;charset=utf-8");
+      mensagem("Backup completo baixado (JSON).");
+    });
+    $("#btn-csv-dados").addEventListener("click", () => {
+      const movs = [
+        ...S.dados.receitas.map((r) => ({
+          data: r.data, tipo: "Receita", descricao: r.descricao,
+          categoria: nomeCategoria(r.categoria_id), valor: Number(r.valor), status: "—",
+        })),
+        ...S.dados.despesas.map((x) => ({
+          data: x.data, tipo: "Despesa", descricao: x.descricao,
+          categoria: nomeCategoria(x.categoria_id), valor: -Number(x.valor),
+          status: x.paga ? "paga" : "pendente",
+        })),
+      ].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+      const linhas = [["Data", "Tipo", "Descrição", "Categoria", "Valor (R$)", "Status"]];
+      movs.forEach((m) => linhas.push(
+        [fmtData(m.data), m.tipo, m.descricao, m.categoria, numBR(m.valor), m.status]));
+      baixarCSV(`poupai-movimentacoes-${hojeISO()}.csv`, linhas);
+      mensagem("Movimentações exportadas (CSV).");
+    });
+    const apagar = $("#btn-apagar-local");
+    if (apagar) apagar.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Apagar todos os dados locais", "Todos os dados do Poupaí salvos neste navegador são apagados. Faça backup antes de continuar.", "Apagar tudo"))) return;
+      localStorage.removeItem("granario_local_v1");
+      location.reload();
+    });
+  }
+
+  // ---------------- Carregamento inicial ----------------
+  // Enquanto o Supabase responde (init + sessão), a tela mostra a marca e um
+  // esqueleto discreto em vez de uma página em branco.
+  function mostrarCarregamento() {
+    if ($("#boot-load")) return;
+    const d = document.createElement("div");
+    d.id = "boot-load"; d.className = "boot-load"; d.setAttribute("role", "status");
+    d.innerHTML = `<img class="logo-img grande" src="assets/logo-icon.png" alt="" width="52" height="52">
+      <p>Carregando suas finanças…</p>
+      <div class="boot-linhas" aria-hidden="true"><span></span><span></span><span></span></div>`;
+    document.body.appendChild(d);
+  }
+  function encerrarCarregamento() { const d = $("#boot-load"); if (d) d.remove(); }
+
+  // ---------------- Entrada no app ----------------
+  function montarUsuarioInfo() {
+    const info = $("#usuario-info");
+    const nome = S.profile?.nome || S.profile?.email || "";
+    // Avatar de iniciais reais (nome do perfil; sem foto no sistema) e
+    // coroa dourada só no plano Premium — como na referência visual.
+    const partes = (S.profile?.nome || "").trim().split(/\s+/).filter(Boolean);
+    const iniciais = partes.length >= 2
+      ? (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
+      : (partes[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
+    const premium = (S.profile?.plano || "essencial") === "premium";
+    info.innerHTML = `<div class="usuario-bloco">
+      <span class="avatar-iniciais" aria-hidden="true">${esc(iniciais)}</span>
+      <div class="usuario-txt">${nome ? `<b>${esc(nome)}</b>` : ""}
+        <span class="usuario-plano">${premium ? `<span class="coroa">${icone("coroa", 13)}</span>` : ""}Plano ${esc(S.profile?.plano || "essencial")} · ${S.modo === "supabase" ? "Conta conectada" : "Modo local (navegador)"}</span></div>
+    </div>`;
+  }
+
+  function entrarNoApp() {
+    encerrarCarregamento();
+    $("#auth").innerHTML = "";
+    $("#app").hidden = false;
+    $("#btn-sair").hidden = S.modo !== "supabase";
+    montarUsuarioInfo();
+    atualizarEntradasInstalacao();
+    // PoupaBot flutuante: monta uma única vez e fica visível em todas
+    // as páginas autenticadas; o histórico é (re)desenhado do Store.
+    montarBotFlutuante();
+    const botFlut = $("#bot-flut");
+    if (botFlut) botFlut.hidden = false;
+    renderHistoricoBot();
+    navegar("dashboard");
+  }
+
+  async function iniciar() {
+    mostrarCarregamento();
+    if (S.modo === "local") {
+      $("#banner-local").innerHTML = `<div class="modo-local"><b>Modo local de demonstração</b> — conecte o Supabase para uso real: os dados estão salvos só neste navegador (localStorage). Veja o GUIA_DEPLOY.md.</div>`;
+    }
+    try {
+      await S.init();
+    } catch (e) {
+      document.body.innerHTML = `<div style="padding:2rem;max-width:640px;margin:auto">
+        <h2>Não foi possível carregar o Poupaí</h2>
+        <p style="color:var(--suave);margin-top:.6rem">${esc(traduzirErro(e))}</p>
+        <p style="margin-top:1.1rem"><button class="btn btn-verde" id="boot-repetir" type="button">Tentar novamente</button></p>
+        <p class="texto-nota" style="margin-top:1rem">Se o problema continuar, confira a sua conexão. Persistindo, o administrador deve verificar a configuração do projeto (config.js e schema.sql no Supabase).</p></div>`;
+      const repetir = document.getElementById("boot-repetir");
+      if (repetir) repetir.addEventListener("click", () => location.reload());
+      return;
+    }
+    aplicarTema(temaAtual(), false);
+    if (S.config && S.config.tema_v2) aplicarTema(S.config.tema_v2, false);
+    ["#btn-tema", "#btn-tema-mobile"].forEach((sel) => {
+      const b = $(sel);
+      if (b) b.addEventListener("click", alternarTema);
+    });
+    $("#btn-sair").innerHTML = `${icone("sair", 16)}<span>Sair da conta</span>`;
+    $("#btn-sair").addEventListener("click", async () => { await S.signOut(); location.reload(); });
+    const btnInstalarApp = $("#btn-instalar-app");
+    if (btnInstalarApp) {
+      btnInstalarApp.innerHTML = `${icone("instalar", 16)}<span>Instalar o Poupaí</span>`;
+      btnInstalarApp.addEventListener("click", abrirInstalacao);
+    }
+    if (S.modo === "supabase" && !S.user) renderAuth("entrar");
+    else entrarNoApp();
+  }
+
+  // Service worker do PWA: cacheia só a casca estática do site.
+  // Chamadas ao Supabase e dados do usuário NUNCA passam pelo cache (ver sw.js).
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js")
+        .catch(() => { /* sem service worker, o site funciona normalmente */ });
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", iniciar);
+})();
