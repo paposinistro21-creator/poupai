@@ -1,0 +1,838 @@
+/* ==========================================================================
+   Poupaí v2.1 — fintech profissional
+   Azul-marinho #0B1728 · Azul petróleo #10344A · Verde institucional #159B68
+   Branco #FFFFFF · Cinza claro #F3F5F7 · Cinza texto #687786
+   Tema claro é o padrão; tema escuro via [data-tema="escuro"] no <html>.
+   ========================================================================== */
+:root{
+  color-scheme:light;
+  --marinho:#0B1728; --petroleo:#10344A; --verde:#159B68; --verde-hover:#117E56;
+  --verde-claro:#35B57F;
+  /* Verde de marca (#159B68) tem 3,55:1 — serve a gráficos, ícones e
+     destaques grandes. Texto e botões com rótulo usam os degraus abaixo,
+     que passam de 4,5:1 sobre branco e sobre o fundo. */
+  --verde-acao:#117E56; --verde-acao-hover:#0E6B49; --verde-texto:#117E56;
+  --erro-ponto:#E88B84; --scrim:rgba(11,23,40,.52);
+  /* Escala tipográfica fixa (razão ≈1,17) — Operate não usa tipo fluido. */
+  --fs-display:2rem; --fs-titulo:1.5rem; --fs-valor:1.6rem; --fs-preco:1.6rem; --fs-h2:1.3rem;
+  --fundo:#F8FAFC; --superficie:#FFFFFF; --superficie-2:#F1F5F9;
+  --borda:#E2E8F0; --borda-forte:#CBD5E1;
+  --texto:#0B1728; --suave:#5C7082;
+  --positivo:#12805A; --negativo:#C0392B;
+  --perigo:#C0392B; --perigo-suave:#FBEDEC; --ok-suave:#E7F5EF;
+  --aviso-fundo:#FBF3D9; --aviso-texto:#7A5B12;
+  --input-fundo:#FFFFFF; --trilho:#E2E8F0; --barra-cat:#10344A;
+  --grafico-grade:#E2E8F0;
+  --sidebar-fundo:#050E1A; --sidebar-texto:#C9D8E4; --sidebar-suave:#8CA3B8;
+  --sidebar-borda:rgba(255,255,255,.09); --sidebar-hover:rgba(255,255,255,.06);
+  /* Esmeralda: o estado ativo da navegação (sidebar, barra inferior e
+     folha "Mais") é verde, como manda a referência visual global —
+     fundo translúcido sobre a sidebar escura; texto/linha sobre
+     superfícies usam os degraus abaixo, medidos por tema. */
+  --nav-ativa-fundo:rgba(16,185,129,.16);
+  --nav-ativa-texto:#0F7A50; --nav-ativa-linha:#10B981;
+  /* Superfícies planas: painéis e faixas se separam por hairline e
+     respiro, nunca por sombra — --sombra existe só para zerar de uma
+     vez qualquer sombra de superfície (elevação real usa --sombra-modal). */
+  --raio:9px; --sombra:none;
+  /* Escala de espaçamento do layout: um único intervalo entre seções,
+     um respiro dentro dos grupos (campos, zonas do chat) e a largura
+     interna padrão do painel. Nada de valores soltos fora desta escala. */
+  --esp-secao:1.4rem; --esp-campos:.9rem; --painel-x:1.3rem;
+  --sombra-modal:0 16px 48px rgba(11,23,40,.28);
+}
+:root[data-tema="escuro"]{
+  color-scheme:dark;
+  /* Escala da referência visual global: fundo profundo #050D19, sidebar
+     quase-preta #040B14, superfícies em degraus de azul escuro (#0B1B2E
+     e #0A1828), bordas #12263D e esmeralda #10B981. Sem neon: texto e
+     variação usam degraus fechados (#4CC38A / #DE6B62), medidos sobre
+     a superfície escura. */
+  --fundo:#050D19; --superficie:#0B1B2E; --superficie-2:#0A1828;
+  --borda:#12263D; --borda-forte:#1E3A56;
+  --texto:#F2F7FA; --suave:#8CA3B8;
+  --verde:#10B981; --verde-claro:#4CC38A;
+  --verde-texto:#4CC38A;
+  --positivo:#4CC38A; --negativo:#DE6B62;
+  --perigo:#DE6B62; --perigo-suave:rgba(222,107,98,.14); --ok-suave:rgba(16,185,129,.14);
+  --erro-ponto:#DE6B62;
+  --aviso-fundo:#3A2F10; --aviso-texto:#E8CF8A;
+  --input-fundo:#071526; --trilho:#12263D; --barra-cat:#5B8DB8;
+  --grafico-grade:#10233A;
+  --sidebar-fundo:#040B14;
+  /* Ativo da navegação no tema escuro: degraus claros do esmeralda
+     (o fundo translúcido é o mesmo — a sidebar é escura nos dois temas). */
+  --nav-ativa-texto:#4CC38A; --nav-ativa-linha:#10B981;
+}
+/* Tela de Receitas no tema claro: precisão de tokens desta superfície —
+   fundo slate #F8FAFC e bordas #E2E8F0, via classe de página aplicada
+   pelo navegar() (body.pg-receitas). A guarda :not() garante que o tema
+   escuro segue com os tokens escuros globais nesta mesma tela. */
+:root:not([data-tema="escuro"]) body.pg-receitas{--fundo:#F8FAFC;--borda:#E2E8F0}
+*{box-sizing:border-box;margin:0;padding:0}
+/* O atributo hidden precisa vencer qualquer display de componente
+   (ex.: .app{display:flex} e .btn-sair{display:flex}) — sem esta regra o
+   navegador exibe o shell do app junto da tela de login. */
+[hidden]{display:none !important}
+html{overflow-x:hidden;overflow-x:clip}
+body{font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:var(--fundo);color:var(--texto);min-height:100vh;min-height:100dvh;font-size:15px;line-height:1.5;
+  overflow-x:hidden;overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{max-width:100%}
+html{scrollbar-width:thin;scrollbar-color:var(--borda-forte) transparent}
+a{color:var(--verde-texto);text-underline-offset:3px}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
+::selection{background:var(--verde);color:#fff}
+:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+
+/* ---------- Banner modo local ---------- */
+.modo-local{background:var(--aviso-fundo);color:var(--aviso-texto);
+  text-align:center;padding:.55rem 1rem;font-size:.88rem;border-bottom:1px solid var(--borda)}
+.modo-local b{color:inherit}
+
+/* ---------- Layout do app ---------- */
+.app{display:flex;min-height:100vh;min-height:100dvh}
+.sidebar{width:244px;flex:0 0 244px;background:var(--sidebar-fundo);color:var(--sidebar-texto);
+  padding:1.25rem .85rem;display:flex;flex-direction:column;gap:.45rem;
+  position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto}
+.logo{display:flex;align-items:center;gap:.6rem;padding:.2rem .45rem 1.15rem}
+.logo-img{width:40px;height:40px;flex:0 0 auto;border-radius:9px;object-fit:cover}
+.logo-img.grande{width:52px;height:52px;border-radius:11px}
+.logo h1{font-size:1.22rem;font-weight:700;letter-spacing:-.01em;color:var(--texto)}
+.sidebar .logo h1{color:#fff}
+.logo h1 span{color:var(--verde-texto)}
+.sidebar .logo h1 span{color:var(--verde-claro)}
+.logo small{display:block;color:var(--suave);font-size:.7rem;line-height:1.3;margin-top:.1rem;font-weight:400}
+.slogan-destaque{color:var(--verde-texto);font-weight:600}
+#nav-lateral{display:flex;flex-direction:column;gap:.22rem}
+.nav-item{display:flex;align-items:center;gap:.65rem;padding:.62rem .75rem;border-radius:9px;
+  color:var(--sidebar-texto);text-decoration:none;font-size:.92rem;font-weight:500;
+  border:none;background:none;width:100%;text-align:left;
+  transition:background .15s ease,color .15s ease}
+.nav-item .ic{display:inline-flex;flex:0 0 auto}
+.nav-item svg{flex:0 0 auto;opacity:.85}
+.nav-item:hover{background:var(--sidebar-hover)}
+.nav-item.ativa{background:var(--nav-ativa-fundo);color:#fff;font-weight:600}
+.nav-item.ativa svg{color:var(--verde-claro);opacity:1}
+/* Chevron do item ativo: só aparece na página atual, à direita. */
+.nav-chev{margin-left:auto;display:none;flex:0 0 auto}
+.nav-item.ativa .nav-chev{display:inline-flex}
+.sidebar .rodape{margin-top:auto;padding:1rem .45rem 0;border-top:1px solid var(--sidebar-borda);
+  color:var(--sidebar-suave);font-size:.8rem;line-height:1.5}
+.sidebar .rodape b{color:#fff;font-size:.92rem;line-height:1.3}
+/* Bloco de perfil da sidebar: avatar circular de iniciais reais do
+   usuário (nome do perfil; sem foto no sistema), nome e plano. */
+.usuario-bloco{display:flex;align-items:center;gap:.65rem}
+.avatar-iniciais{width:38px;height:38px;flex:0 0 auto;border-radius:50%;
+  background:rgba(16,185,129,.18);color:var(--verde-claro);
+  display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.85rem;letter-spacing:.02em}
+.usuario-txt{min-width:0}
+.usuario-txt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.usuario-plano{display:flex;align-items:center;gap:.32rem;margin-top:.15rem;
+  font-size:.76rem;color:var(--sidebar-suave);line-height:1.35}
+.usuario-plano .coroa{color:#EAB308;display:inline-flex;flex:0 0 auto}
+.btn-sair,.btn-tema,.btn-instalar-app{display:flex;align-items:center;gap:.55rem;width:100%;margin-top:.55rem;
+  background:transparent;color:var(--sidebar-suave);border:1px solid var(--sidebar-borda);
+  border-radius:9px;padding:.55rem .7rem;font-size:.86rem;transition:color .15s,border-color .15s}
+.btn-sair:hover,.btn-tema:hover,.btn-instalar-app:hover{color:#fff;border-color:var(--sidebar-suave)}
+.rodape .versao{margin-top:.7rem;font-size:.72rem;color:var(--sidebar-suave)}
+.rodape .assinatura{margin-top:.2rem;font-size:.72rem;color:var(--suave)}
+.conteudo{flex:1;min-width:0;padding:1.7rem 2rem 3rem;max-width:1280px;margin:0 auto;width:100%;
+  display:flex;flex-direction:column}
+/* A página é uma coluna: as seções empilham com o mesmo ritmo e superfícies
+   que precisam da altura disponível (o chat) a ocupam por estrutura. */
+#pagina{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.topbar-mobile,.barra-inferior{display:none}
+/* A barra inferior só existe com o app visível (estado logado): se o #app
+   está hidden (landing/login), ela nunca aparece — nem por estilo próprio. */
+#app[hidden] .barra-inferior{display:none !important}
+
+/* ---------- Hero / Início ---------- */
+.hero{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
+  padding:2.3rem 2.2rem 0;margin-bottom:var(--esp-secao);box-shadow:var(--sombra);overflow:hidden}
+.hero-marca{display:flex;align-items:center;gap:.7rem;margin-bottom:1.3rem}
+.hero-wordmark{font-size:1.55rem;font-weight:800;letter-spacing:-.01em;color:var(--texto)}
+.marca-rio{color:var(--verde-texto)}
+.hero h2{font-size:var(--fs-display);line-height:1.22;max-width:620px;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+.hero h2 .destaque{color:var(--verde-texto)}
+.hero p{color:var(--suave);max-width:560px;margin:.85rem 0 1.4rem;font-size:1rem}
+.hero .acoes{display:flex;gap:.7rem;flex-wrap:wrap}
+.landing-rodape{padding:.2rem 0 0;color:var(--suave);font-size:.82rem;text-align:center}
+.onda{height:22px;margin:1.9rem -2.2rem 0;opacity:.55;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='22' viewBox='0 0 120 22'%3E%3Cpath d='M0 8 Q15 0 30 8 T60 8 T90 8 T120 8' fill='none' stroke='%2310344A' stroke-opacity='.28' stroke-width='2'/%3E%3Cpath d='M0 17 Q15 9 30 17 T60 17 T90 17 T120 17' fill='none' stroke='%23159B68' stroke-opacity='.30' stroke-width='2'/%3E%3C/svg%3E");
+  background-repeat:repeat-x;background-size:120px 22px}
+:root[data-tema="escuro"] .onda{opacity:.35}
+
+/* ---------- Botões ---------- */
+.btn{display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:8px;
+  padding:.58rem 1.05rem;font-weight:600;font-size:.92rem;text-decoration:none;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;background:none;color:var(--texto)}
+.btn:active{transform:translateY(1px)}
+.btn-verde{background:var(--verde-acao);color:#fff}
+.btn-verde:hover{background:var(--verde-acao-hover)}
+.btn-contorno{background:transparent;color:var(--texto);border-color:var(--borda-forte)}
+.btn-contorno:hover{border-color:var(--suave)}
+.btn-painel{background:var(--superficie);color:var(--texto);border-color:var(--borda)}
+.btn-painel:hover{border-color:var(--borda-forte);background:var(--superficie-2)}
+.btn-perigo{background:transparent;color:var(--perigo);border-color:transparent}
+.btn-perigo:hover{background:var(--perigo-suave)}
+.btn-destrutivo{background:var(--perigo);color:#fff}
+.btn-destrutivo:hover{filter:brightness(.92)}
+.btn-pequeno{padding:.34rem .65rem;font-size:.83rem;border-radius:7px}
+.btn[disabled]{opacity:.55;cursor:wait}
+.btn-icone{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;
+  color:var(--suave);border-radius:7px;padding:.35rem}
+.btn-icone:hover{color:var(--texto);background:var(--superficie-2)}
+
+/* ---------- Faixa de extrato (KPIs) e painéis ---------- */
+/* Os números principais vivem numa faixa única de extrato: valores grandes
+   separados por filetes, sem caixas repetidas — é a assinatura do Poupaí. */
+.extrato{display:grid;grid-template-columns:repeat(4,1fr);background:var(--superficie);
+  border:1px solid var(--borda);border-radius:var(--raio);box-shadow:var(--sombra);
+  margin-bottom:var(--esp-secao);overflow:hidden}
+.extrato-item{padding:1.05rem 1.2rem;min-width:0}
+.extrato-item + .extrato-item{border-left:1px solid var(--borda)}
+.extrato .rotulo{color:var(--suave);font-size:.76rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.extrato .valor{font-size:var(--fs-valor);font-weight:700;margin-top:.3rem;font-variant-numeric:tabular-nums;letter-spacing:-.015em;white-space:nowrap}
+.extrato .extra{font-size:.84rem;margin-top:.25rem;color:var(--suave)}
+.extrato-compacto .valor{font-size:1.3rem}
+@media(max-width:900px){
+  .extrato{grid-template-columns:1fr 1fr}
+  /* Em 2 colunas o valor desce para o passo --fs-h2 da escala: um saldo de
+     6+ dígitos em 1,6rem com nowrap estouraria a célula estreita. */
+  .extrato .valor{font-size:var(--fs-h2)}
+  .extrato-item:nth-child(3){border-left:none}
+  .extrato-item:nth-child(n+3){border-top:1px solid var(--borda)}
+}
+@media(max-width:430px){
+  .extrato{grid-template-columns:1fr}
+  .extrato .valor{font-size:var(--fs-valor)}
+  .extrato-item + .extrato-item{border-left:none;border-top:1px solid var(--borda)}
+}
+/* Variante de 3 itens: faixa de indicadores de Receitas (total do filtro,
+   quantidade de lançamentos, recorrentes) — mesmos filetes da faixa de
+   extrato, uma coluna a menos. Os números vêm da MESMA lista filtrada
+   que alimenta a tabela, então faixa e histórico nunca divergem. */
+.extrato-3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:900px){
+  .extrato-3{grid-template-columns:1fr 1fr}
+  .extrato-3 .extrato-item:nth-child(3){grid-column:1 / -1}
+}
+@media(max-width:430px){
+  .extrato-3{grid-template-columns:1fr}
+  .extrato-3 .extrato-item:nth-child(3){grid-column:auto}
+}
+/* Recursos da página inicial: lista com filetes, não grade de cards. */
+.recursos{display:grid;grid-template-columns:1fr 1fr;column-gap:2.2rem;margin-bottom:var(--esp-secao)}
+.recurso{display:flex;gap:.8rem;padding:1rem .1rem;border-bottom:1px solid var(--borda)}
+.recurso-ic{color:var(--verde);display:flex;padding-top:.15rem;flex:0 0 auto}
+.recurso h4{font-size:.98rem;margin-bottom:.25rem}
+.recurso p{font-size:.9rem;color:var(--suave)}
+@media(max-width:700px){.recursos{grid-template-columns:1fr}}
+.positivo{color:var(--positivo)} .negativo{color:var(--negativo)}
+/* Nota secundária (rodapés de painel, observações): passo auxiliar da
+   escala, documentado no DESIGN.md — nada de font-size solto no HTML/JS. */
+.texto-nota{font-size:.85rem;color:var(--suave)}
+.painel{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
+  padding:1.2rem var(--painel-x);margin-bottom:var(--esp-secao);box-shadow:var(--sombra)}
+.painel h3{font-size:1rem;font-weight:600;margin-bottom:.9rem}
+/* Faixa de extrato dentro de um painel (Cartões): vira uma seção do próprio
+   painel, separada por filetes de ponta a ponta — nunca um card aninhado. */
+.painel .extrato{margin:0 calc(-1 * var(--painel-x)) 1rem;border:none;border-top:1px solid var(--borda);
+  border-bottom:1px solid var(--borda);border-radius:0;box-shadow:none}
+.painel .extrato-item{padding-left:var(--painel-x);padding-right:var(--painel-x)}
+.painel h3 .sub{color:var(--suave);font-weight:400;font-size:.84rem}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--esp-secao)}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.grafico-svg{width:100%;height:auto;display:block}
+.legenda{display:flex;gap:1.1rem;margin-top:.5rem;font-size:.82rem;color:var(--suave)}
+.legenda span{display:inline-flex;align-items:center;gap:.4rem}
+.leg-cor{width:10px;height:10px;border-radius:3px;display:inline-block}
+.svg-grade{stroke:var(--grafico-grade);stroke-width:1}
+.svg-mes{fill:var(--suave);font-size:11.5px;text-anchor:middle}
+.svg-cat{fill:var(--suave);font-size:13px}
+.svg-val{fill:var(--texto);font-size:13px;font-weight:600}
+.svg-trilho{fill:var(--trilho)}
+.svg-barra-cat{fill:var(--barra-cat)}
+.linha-evo{stroke:var(--verde);fill:none;stroke-width:2}
+.ponto-evo{fill:var(--verde)}
+/* Barras do gráfico de fluxo (Relatórios): cores por token, para o
+   gráfico acompanhar os dois temas em vez de hex fixo no SVG. */
+.svg-barra-rec{fill:var(--verde)}
+.svg-barra-des{fill:var(--negativo);opacity:.85}
+.leg-rec{background:var(--verde)}
+.leg-des{background:var(--negativo)}
+/* Evolução Financeira do Dashboard: duas linhas secas — receitas em
+   verde fechado, despesas em cinza-azulado. Sem área, sem degradê e
+   sem halo nos pontos (regra anti-template do DESIGN.md). */
+.linha-rec{stroke:var(--verde);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.linha-des{stroke:var(--suave);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+.ponto-rec{fill:var(--verde)}
+.ponto-des{fill:var(--suave)}
+.svg-eixo{fill:var(--suave);font-size:11.5px;text-anchor:end}
+
+/* ---------- Cabeçalho do dashboard ---------- */
+.dash-cab{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:var(--esp-secao)}
+/* Resumo de metas no dashboard: linhas com ritmo próprio, sem sobra no fim. */
+.meta-resumo{margin-bottom:1rem}
+.meta-resumo:last-child{margin-bottom:0}
+.meta-topo{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.meta-topo span{color:var(--suave)}
+.meta-resumo .progresso{margin-top:.45rem}
+.dash-cab h2{font-size:var(--fs-titulo);font-weight:700;letter-spacing:-.01em}
+.dash-cab .data{color:var(--suave);font-size:.9rem;margin-top:.15rem;text-transform:capitalize}
+.dash-acoes{display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap}
+.dash-acoes .campo{min-width:170px}
+.dash-sub{color:var(--suave);font-size:.98rem;margin-top:.2rem}
+.dash-cab .data{margin-top:.1rem}
+
+/* ---------- Dashboard ---------- */
+/* Indicadores na MESMA faixa de extrato das demais superfícies: os 4
+   cards de KPI da referência visual (selo tonal circular, sparkline,
+   raio 16px) foram aposentados na passada anti-template — o Dashboard
+   voltou a falar a língua do extrato impresso, sem exceção. */
+/* Linha evolução (2fr) + donut (1fr) da referência. */
+.grid-evo{display:grid;grid-template-columns:2fr 1fr;gap:var(--esp-secao);
+  margin-bottom:var(--esp-secao)}
+.grid-evo .painel{margin-bottom:0}
+@media(max-width:900px){.grid-evo{grid-template-columns:1fr}}
+/* Cabeçalho de painel com ação à direita e título com ícone esmeralda. */
+.painel-cab{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.9rem}
+.painel-cab h3{margin-bottom:0}
+.painel-tit{display:flex;align-items:center;gap:.5rem}
+.painel-tit svg{color:var(--verde);flex:0 0 auto}
+.legenda-inline{display:flex;gap:1rem;font-size:.82rem;color:var(--suave)}
+.legenda-inline span{display:inline-flex;align-items:center;gap:.4rem}
+.btn-link{background:none;border:none;color:var(--verde-texto);font-weight:600;
+  font-size:.85rem;display:inline-flex;align-items:center;gap:.3rem;padding:.2rem 0;
+  white-space:nowrap}
+.btn-link:hover{text-decoration:underline;text-underline-offset:3px}
+/* Donut de categorias: anel SVG com o total no centro e legenda com
+   percentual alinhado à direita (formato pt-BR). */
+.donut-flex{display:flex;gap:1.1rem;align-items:center}
+.donut-wrap{position:relative;width:132px;height:132px;flex:0 0 auto}
+.donut-svg{width:100%;height:100%;display:block}
+.donut-centro{position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center;padding:0 1.4rem}
+.donut-centro b{font-size:1rem;font-variant-numeric:tabular-nums;letter-spacing:-.01em;line-height:1.2}
+.donut-centro span{font-size:.66rem;color:var(--suave);margin-top:.15rem;line-height:1.25}
+.donut-legenda{list-style:none;flex:1;min-width:0;display:grid;gap:.5rem;font-size:.86rem}
+.donut-legenda li{display:flex;align-items:center;gap:.5rem;min-width:0}
+.donut-nome{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.donut-pct{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:560px){
+  .donut-flex{flex-direction:column;align-items:flex-start}
+  .donut-legenda{width:100%}
+}
+/* Últimas movimentações e metas do Dashboard: linhas de extrato com
+   ícone linear seco à frente — sem círculo, sem fundo tonal (o selo
+   circular colorido era o tell de template mais visível da lista). */
+.mov-lista{display:grid}
+.mov-item{display:flex;gap:.75rem;align-items:center;padding:.62rem 0;border-bottom:1px solid var(--borda)}
+.mov-item:last-child{border-bottom:none;padding-bottom:0}
+.mov-item:first-child{padding-top:0}
+.mov-ic{display:inline-flex;flex:0 0 auto;color:var(--suave);align-items:center}
+.mov-txt{flex:1;min-width:0}
+.mov-txt b{display:block;font-size:.93rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mov-txt>span{color:var(--suave);font-size:.8rem}
+.mov-valor{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meta-linha{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:.35rem}
+.meta-linha b{font-size:.93rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta-item .progresso{margin-bottom:.35rem}
+.meta-pct{font-size:.85rem;font-weight:600;color:var(--suave);white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+/* Cabeçalho das metas na página Metas: selo + nome + percentual. */
+.meta-cab{display:flex;gap:.75rem;align-items:center;margin-bottom:.9rem}
+.meta-cab h3{margin:0;flex:1;min-width:0}
+/* Cabeçalho do perfil em Configurações: avatar de iniciais + nome/plano. */
+.perfil-cab{display:flex;align-items:center;gap:.8rem;margin-bottom:1.1rem}
+.perfil-cab .avatar-iniciais{background:var(--superficie-2);color:var(--suave)}
+.perfil-txt b{display:block;font-size:1rem}
+.perfil-txt span{color:var(--suave);font-size:.85rem}
+
+/* ---------- Tabelas / listas ---------- */
+.tabela-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{padding:.6rem .6rem;border-bottom:1px solid var(--borda);text-align:left;vertical-align:middle}
+th{color:var(--suave);font-size:.74rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;
+  background:var(--superficie-2)}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tbody tr{transition:background .12s ease}
+tbody tr:hover td{background:var(--superficie-2)}
+.tag{display:inline-block;padding:.14rem .55rem;border-radius:6px;font-size:.74rem;font-weight:600}
+.tag-grande{font-size:.85rem;padding:.35rem .7rem}
+.tag-paga{background:var(--ok-suave);color:var(--positivo)}
+.tag-pendente{background:var(--aviso-fundo);color:var(--aviso-texto)}
+.tag-tipo{background:var(--superficie-2);color:var(--suave);border:1px solid var(--borda)}
+/* Badges da tabela de Receitas: categoria em chip neutro discreto e a
+   tag "Recorrente" em verde suave — identificação sem peso visual. */
+.tag-cat{background:var(--superficie-2);color:var(--suave);border:1px solid var(--borda)}
+.tag-recorrente{background:var(--ok-suave);color:var(--positivo)}
+.cel-badges{display:inline-flex;gap:.35rem;flex-wrap:wrap;align-items:center}
+/* Célula de ações da tabela: botões discretos lado a lado, sem quebra. */
+.td-acoes{white-space:nowrap}
+.td-acoes .btn + .btn{margin-left:.35rem}
+/* O "×" da categoria tem marca visual pequena, mas área de toque maior. */
+.tag [data-excluir-cat]{padding:.45rem .35rem;margin-top:-.45rem;margin-bottom:-.45rem;margin-right:-.15rem;line-height:1}
+.vazio{color:var(--suave);text-align:center;padding:1.5rem 1rem;border:1px dashed var(--borda-forte);
+  border-radius:var(--raio);font-size:.92rem;background:var(--superficie-2)}
+.vazio .btn{margin-top:.85rem}
+.progresso{height:6px;background:var(--trilho);border-radius:99px;overflow:hidden}
+.progresso>div{height:100%;background:var(--verde);border-radius:99px;transition:width .3s ease}
+
+/* ---------- Formulários ---------- */
+.form-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--esp-campos)}
+.campo{display:flex;flex-direction:column;gap:.3rem}
+.campo label{font-size:.82rem;color:var(--suave);font-weight:600}
+.campo input,.campo select,.campo textarea{background:var(--input-fundo);border:1px solid var(--borda);
+  color:var(--texto);border-radius:8px;padding:.55rem .7rem}
+.campo input:focus,.campo select:focus,.campo textarea:focus{outline:none;border-color:var(--verde);
+  box-shadow:0 0 0 3px rgba(21,155,104,.16)}
+.campo input::placeholder{color:var(--suave)}
+.campo-check{flex-direction:row;align-items:center;gap:.5rem;padding-top:1.35rem}
+.campo-check input{width:17px;height:17px;accent-color:var(--verde)}
+.campo-busca{flex:1 1 220px;min-width:200px}
+.form-acoes{display:flex;gap:.6rem;margin-top:1rem;flex-wrap:wrap}
+/* Os filtros vivem dentro do painel da tabela que filtram (proximidade =
+   agrupamento); o respiro abaixo separa o grupo da tabela. */
+.filtros{display:flex;gap:var(--esp-campos);flex-wrap:wrap;align-items:end;margin-bottom:1rem}
+.filtros .campo{min-width:150px}
+.msg{border-radius:8px;padding:.7rem 1rem;margin-bottom:1rem;font-size:.92rem;display:none}
+.msg.ok{display:block;background:var(--ok-suave);border:1px solid var(--verde);color:var(--texto)}
+.msg.erro{display:block;background:var(--perigo-suave);border:1px solid var(--perigo);color:var(--texto)}
+
+/* ---------- Toasts ---------- */
+/* Toasts no canto inferior ESQUERDO: o canto direito agora é do botão
+   flutuante da PoupaBot — aviso nenhum fica atrás dele nem do painel. */
+.toasts{position:fixed;left:20px;bottom:20px;z-index:200;display:flex;flex-direction:column;gap:.55rem;max-width:min(360px,calc(100vw - 40px))}
+.toast{background:var(--marinho);color:#EDF3F7;border:1px solid var(--borda-forte);border-radius:8px;
+  padding:.75rem 1rem;font-size:.9rem;box-shadow:var(--sombra-modal);
+  display:flex;gap:.6rem;align-items:flex-start;
+  animation:toast-in .18s ease}
+.toast::before{content:"";flex:0 0 auto;width:8px;height:8px;border-radius:99px;margin-top:.35rem;background:var(--verde-claro)}
+.toast.erro::before{background:var(--erro-ponto)}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---------- Modal (nova movimentação) ---------- */
+.modal-fundo{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:flex-start;
+  justify-content:center;padding:4vh 1rem 1rem;z-index:150;overflow-y:auto}
+.modal-card{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
+  padding:1.4rem 1.5rem;width:100%;max-width:560px;box-shadow:var(--sombra-modal)}
+.modal-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem}
+.modal-cab h3{font-size:1.08rem;font-weight:700}
+/* Diálogo de confirmação (ações destrutivas): mesmo scrim e cartão do
+   modal, largura de leitura curta e texto que nomeia a consequência. */
+.confirm-card{max-width:430px}
+.confirm-txt{color:var(--suave);font-size:.94rem}
+/* Painel de instalação (PWA): cartão de leitura, passos numerados do
+   ambiente detectado e o endereço do site para copiar quando o navegador
+   atual não instala (navegador interno de app social). */
+.instalar-card{max-width:460px}
+.inst-passos{margin:.2rem 0 0 1.15rem;color:var(--suave);font-size:.94rem;
+  display:grid;gap:.5rem;line-height:1.5}
+.inst-passos b{color:var(--texto)}
+.inst-endereco{margin-top:1rem;background:var(--superficie-2);border:1px solid var(--borda);
+  border-radius:8px;padding:.6rem .75rem;overflow-x:auto}
+.inst-endereco code{font-size:.85rem;white-space:nowrap;color:var(--texto)}
+.segmento{display:flex;background:var(--superficie-2);border:1px solid var(--borda);border-radius:10px;padding:3px;gap:3px}
+.segmento button{flex:1;background:none;border:none;border-radius:7px;padding:.5rem;font-weight:600;
+  color:var(--suave);transition:background .15s ease,color .15s ease}
+.segmento button.ativo{background:var(--superficie);color:var(--texto);box-shadow:var(--sombra)}
+
+/* ---------- Folha "Mais" (demais destinos da barra inferior mobile) ---------- */
+.sheet-fundo{position:fixed;inset:0;background:var(--scrim);z-index:140;display:flex;
+  align-items:flex-end;justify-content:center}
+.sheet-card{background:var(--superficie);border:1px solid var(--borda);border-bottom:none;
+  border-radius:10px 10px 0 0;width:100%;max-width:560px;box-shadow:var(--sombra-modal);
+  padding:.4rem .8rem calc(.7rem + env(safe-area-inset-bottom,0px));
+  animation:sheet-in .18s ease}
+@keyframes sheet-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.sheet-pega{width:38px;height:4px;border-radius:99px;background:var(--borda-forte);margin:.35rem auto .55rem}
+.sheet-item{display:flex;align-items:center;gap:.8rem;width:100%;padding:.78rem .55rem;
+  background:none;border:none;border-bottom:1px solid var(--borda);color:var(--texto);
+  font-size:.95rem;font-weight:500;text-align:left}
+.sheet-item svg{color:var(--suave);flex:0 0 auto}
+.sheet-item.ativa{color:var(--nav-ativa-texto);font-weight:600}
+.sheet-item.ativa svg{color:var(--nav-ativa-texto)}
+.sheet-cancelar{border-bottom:none;color:var(--suave)}
+.sheet-rodape{display:grid;gap:.15rem;padding:.65rem .55rem .1rem;color:var(--suave);
+  font-size:.72rem;line-height:1.4;text-align:center}
+
+/* ---------- Títulos de página ---------- */
+.pagina-titulo{font-size:var(--fs-titulo);font-weight:700;letter-spacing:-.01em;margin-bottom:.3rem}
+.pagina-sub{color:var(--suave);margin-bottom:var(--esp-secao);font-size:.94rem}
+
+/* ---------- Planos ---------- */
+.planos{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}
+.plano{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);padding:1.25rem}
+.plano.destaque{border-color:var(--verde)}
+.plano h4{font-size:1.02rem;font-weight:600}
+.plano .preco{font-size:var(--fs-preco);font-weight:700;margin:.5rem 0;font-variant-numeric:tabular-nums}
+.plano .preco small{font-size:.85rem;color:var(--suave);font-weight:400}
+.plano ul{list-style:none;margin:.7rem 0 1.1rem;color:var(--suave);font-size:.9rem;line-height:1.65}
+.plano ul li{padding-left:1.35rem;position:relative}
+.plano ul li::before{content:"";position:absolute;left:0;top:.18em;width:.95rem;height:.95rem;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23159B68' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat}
+.selo{display:inline-block;background:var(--verde-acao);color:#fff;font-size:.68rem;font-weight:700;
+  padding:.18rem .55rem;border-radius:6px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.5rem}
+
+/* ---------- PoupaBot ---------- */
+/* O chat ocupa a altura que a página oferece (coluna flex), em vez de um
+   calc() com número mágico que quebra quando o cabeçalho muda. */
+.chat{display:flex;flex-direction:column;flex:1;min-height:440px}
+/* Cabeçalho único do chat: marca pequena, nome e uma linha de status.
+   (O subtítulo longo da página e o cabeçalho interno antigo saíram —
+   era a mesma informação dita três vezes.) */
+.chat-cab{display:flex;align-items:center;gap:.7rem;padding-bottom:.85rem;border-bottom:1px solid var(--borda)}
+.chat-cab img{width:32px;height:32px;border-radius:9px;object-fit:cover;flex:0 0 auto}
+.chat-cab-txt{min-width:0}
+.chat-cab b{display:block;font-size:1rem;line-height:1.25}
+.chat-cab span{color:var(--suave);font-size:.8rem}
+.chat-cab .btn-icone{margin-left:auto;flex:0 0 auto}
+.chat-historico{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:1rem;
+  padding:1rem .1rem;scroll-behavior:smooth}
+/* Mensagens: bot à esquerda com o avatar da marca; usuário à direita,
+   em verde. O horário (criado_em real da conversa) vai discreto no
+   rodapé da bolha. */
+.msg{display:flex;gap:.55rem;align-items:flex-end}
+.msg.user{justify-content:flex-end}
+.msg-avatar{width:28px;height:28px;border-radius:8px;object-fit:cover;flex:0 0 28px}
+.bolha{max-width:78%;padding:.65rem .85rem;border-radius:10px;line-height:1.55;font-size:.93rem;word-break:break-word}
+.bolha.bot{background:var(--superficie-2);border:1px solid var(--borda);border-bottom-left-radius:4px}
+.bolha.user{background:var(--verde-acao);color:#fff;border-bottom-right-radius:4px}
+.bolha.user .bolha-corpo{white-space:pre-wrap}
+.msg-hora{font-size:.68rem;color:var(--suave);text-align:right;margin-top:.32rem;line-height:1}
+.bolha.user .msg-hora{color:rgba(255,255,255,.78)}
+/* Tipografia da resposta: parágrafos e itens do texto real do bot, com
+   os valores em destaque tabular. A linha "rótulo: valor" vira linha de
+   extrato (rótulo à esquerda, valor à direita) sem mudar o texto. */
+.bolha-corpo .resp-p{margin:0}
+.bolha-corpo .resp-item{padding-left:1.05em;text-indent:-1.05em}
+.bolha-corpo > * + *{margin-top:.4rem}
+.resp-linha{display:flex;justify-content:space-between;align-items:baseline;gap:1.2rem}
+.resp-linha .resp-rotulo{min-width:0}
+.valor{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.valor.pos{color:var(--positivo)}
+.valor.neg{color:var(--negativo)}
+/* Indicador de digitação: três pontinhos que sobem em sequência. */
+.pontos{display:inline-flex;gap:5px;padding:.3rem .15rem}
+.pontos span{width:7px;height:7px;border-radius:99px;background:var(--suave);
+  animation:digita 1.1s ease-in-out infinite}
+.pontos span:nth-child(2){animation-delay:.15s}
+.pontos span:nth-child(3){animation-delay:.3s}
+@keyframes digita{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+/* Estado vazio: saudação curta + grade de perguntas frequentes. */
+.chat-vazio{max-width:640px;padding:.3rem .1rem .2rem}
+.chat-vazio-ola{color:var(--suave);font-size:.94rem;line-height:1.55}
+.chat-vazio h3{font-size:.76rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--suave);margin:1.1rem 0 .6rem}
+.sugestoes-grade{display:grid;grid-template-columns:1fr 1fr;gap:.55rem}
+.sugestao-card{text-align:left;background:var(--superficie-2);border:1px solid var(--borda);
+  border-radius:10px;padding:.72rem .85rem;font-size:.9rem;font-weight:500;color:var(--texto);
+  transition:border-color .15s ease,background .15s ease}
+.sugestao-card:hover{border-color:var(--verde-texto);background:var(--superficie)}
+@media(max-width:560px){.sugestoes-grade{grid-template-columns:1fr}}
+/* Com a conversa em andamento, as sugestões viram uma fileira compacta
+   e rolável acima do campo de entrada — fora do histórico. */
+.chat-sugestoes{display:flex;gap:.45rem;flex-wrap:nowrap;overflow-x:auto;
+  padding:.6rem .1rem .1rem;scrollbar-width:thin}
+.chat-sugestoes .chip{flex:0 0 auto;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;background:var(--superficie);border:1px solid var(--borda);color:var(--texto);border-radius:8px;
+  padding:.42rem .75rem;font-size:.83rem;transition:border-color .15s ease}
+.chip:hover{border-color:var(--verde-texto);color:var(--verde-texto)}
+/* Campo de mensagem: contêiner único arredondado, textarea que cresce
+   e botão de envio verde com ícone. */
+.chat-envio{border-top:1px solid var(--borda);padding-top:.8rem;margin-top:.2rem}
+.chat-campo{display:flex;align-items:flex-end;gap:.5rem;background:var(--superficie-2);
+  border:1px solid var(--borda);border-radius:10px;padding:.4rem .4rem .4rem .85rem;
+  transition:border-color .15s ease,box-shadow .15s ease}
+.chat-campo:focus-within{border-color:var(--verde);box-shadow:0 0 0 3px rgba(21,155,104,.16)}
+.chat-campo textarea{flex:1;min-width:0;background:transparent;border:none;resize:none;
+  max-height:120px;line-height:1.45;padding:.42rem 0;color:var(--texto)}
+.chat-campo textarea:focus{outline:none}
+.chat-campo textarea::placeholder{color:var(--suave)}
+.chat-enviar{flex:0 0 auto;width:38px;height:38px;border:none;border-radius:10px;
+  background:var(--verde-acao);color:#fff;display:inline-flex;align-items:center;justify-content:center;
+  transition:background .15s ease}
+.chat-enviar:hover{background:var(--verde-acao-hover)}
+.chat-enviar[disabled]{opacity:.55;cursor:wait}
+
+/* ---------- PoupaBot flutuante ---------- */
+/* Botão + painel vivem num contêiner fixo FORA do #pagina (montado uma
+   vez em #bot-flut): trocar de página não os recria, e a conversa fica
+   aberta e intacta durante a navegação. z-index 120: acima da barra
+   inferior (40) e da topbar (30), abaixo da folha "Mais" (140), dos
+   modais (150) e dos toasts (200) — confirmações e avisos continuam
+   por cima do painel, como já acontecia com os modais. */
+.bot-flut{position:fixed;right:20px;bottom:20px;z-index:120;display:flex;
+  flex-direction:column;align-items:flex-end;gap:.7rem}
+/* Trava extra, mesmo padrão da barra inferior: sem app visível (login),
+   o assistente nunca aparece — nem por estilo próprio do botão/painel. */
+#app[hidden] .bot-flut{display:none !important}
+/* Botão flutuante: círculo plano com a logo, borda fina e sombra
+   mínima — sem aro colorido, sem glow, sem escala no hover
+   (regra anti-template do DESIGN.md). */
+.bot-fab{position:relative;width:56px;height:56px;flex:0 0 auto;border-radius:50%;
+  border:1px solid var(--borda-forte);padding:0;background:var(--superficie);cursor:pointer;
+  box-shadow:0 2px 8px rgba(5,13,25,.20);
+  transition:border-color .15s ease;
+  animation:bot-entra .35s ease both}
+.bot-fab img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover}
+.bot-fab:hover{border-color:var(--verde)}
+.bot-online{position:absolute;top:0;right:0;width:13px;height:13px;border-radius:50%;
+  background:var(--verde-claro);border:2px solid #fff}
+/* Tooltip discreto à esquerda do botão (o title dá o fallback nativo). */
+.bot-dica{position:absolute;right:calc(100% + 12px);top:50%;white-space:nowrap;
+  transform:translateY(-50%) translateX(4px);background:var(--marinho);color:#fff;
+  font-size:.8rem;font-weight:500;padding:.42rem .65rem;border-radius:8px;
+  box-shadow:var(--sombra-modal);opacity:0;pointer-events:none;
+  transition:opacity .16s ease,transform .16s ease}
+.bot-fab:hover .bot-dica,.bot-fab:focus-visible .bot-dica{opacity:1;transform:translateY(-50%)}
+@keyframes bot-entra{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* Painel: ~400×580 no desktop, sempre limitado pela viewport. Reaproveita
+   as peças do chat (cabeçalho, histórico, sugestões, composer) — aqui ele
+   é a própria coluna flex, com rolagem independente no histórico. */
+.bot-painel{width:min(400px,calc(100vw - 32px));height:min(580px,calc(100dvh - 110px));
+  display:flex;flex-direction:column;background:var(--superficie);
+  border:1px solid var(--borda);border-radius:10px;box-shadow:var(--sombra-modal);
+  padding:1rem 1.05rem .95rem;overflow:hidden;transform-origin:bottom right;
+  animation:bot-abre .22s ease both}
+@keyframes bot-abre{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+.bot-painel .chat-historico{min-height:0}
+.bot-cab img{border-radius:50%}
+/* O avatar das mensagens do bot é o mesmo do botão: círculo do Cristo. */
+.msg-avatar{border-radius:50%}
+
+/* ---------- Tela de login ---------- */
+/* svh/dvh: no celular, 100vh inclui a área atrás da barra do navegador e o
+   card ficava descentralizado/cortado; dvh acompanha a altura visível real. */
+.auth-wrap{min-height:100vh;min-height:100svh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1.2rem;background:var(--fundo)}
+.auth-card{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
+  padding:2rem;width:100%;max-width:420px;box-shadow:var(--sombra);overflow:hidden}
+/* O filete de onda do calçadão fecha o cartão de login: é o único toque
+   gráfico da superfície de auth, como manda o contrato de direção. */
+.auth-card .onda{margin:1.7rem -2rem -2rem}
+.auth-logo{padding:0}
+.auth-card .auth-nome{font-size:1.4rem}
+.auth-card .auth-slogan{font-size:.74rem;line-height:1.45}
+.auth-card input,.auth-card select,.auth-card textarea{font-size:16px}
+.auth-card h2{margin:.9rem 0 .3rem;font-size:var(--fs-h2);font-weight:700}
+.auth-card p{color:var(--suave);font-size:.92rem;margin-bottom:1.2rem}
+.auth-card .campo{margin-bottom:.9rem}
+.auth-alt{margin-top:1.1rem;text-align:center;font-size:.9rem;color:var(--suave)}
+.auth-alt button{background:none;border:none;color:var(--verde-texto);font-weight:600;padding:0}
+
+/* ---------- Responsivo ---------- */
+@media(max-width:860px){
+  .app{flex-direction:column}
+  .sidebar{display:none}
+  /* Campos com 16px no mobile: abaixo disso o iOS dá zoom automático ao focar. */
+  input,select,textarea{font-size:16px}
+  .topbar-mobile{display:flex;align-items:center;justify-content:space-between;gap:.8rem;
+    height:53px;padding:0 .9rem;background:var(--sidebar-fundo);position:sticky;top:0;z-index:30}
+  .topbar-marca{display:flex;align-items:center;gap:.55rem;color:#fff;font-size:1.05rem;min-width:0}
+  .topbar-marca .logo-img{width:32px;height:32px;border-radius:8px}
+  .topbar-marca b{color:var(--verde-claro);font-weight:700}
+  .topbar-mobile .btn-tema{width:auto;margin-top:0;padding:.42rem .6rem;flex:0 0 auto}
+  /* Navegação mobile = barra inferior fixa (padrão fintech): o menu
+     horizontal do topo foi removido; no topo fica só a topbar enxuta. */
+  .barra-inferior{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;
+    background:var(--superficie);border-top:1px solid var(--borda);
+    padding-bottom:env(safe-area-inset-bottom,0px)}
+  .tab-item{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:2px;padding:.5rem 0 .45rem;background:none;border:none;
+    color:var(--suave);font-size:.66rem;font-weight:500;line-height:1.2;position:relative}
+  .tab-item svg{flex:0 0 auto}
+  .tab-item.ativa{color:var(--nav-ativa-texto);font-weight:600}
+  .tab-item.ativa::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);
+    width:24px;height:3px;border-radius:0 0 3px 3px;background:var(--nav-ativa-linha)}
+  /* No celular a marca já está na topbar fixa — repetir logo+nome dentro do
+     hero (como no print) só ocupa tela. */
+  .hero-marca{display:none}
+  /* padding-bottom = altura da barra inferior (~58px) + respiro + safe-area */
+  .conteudo{padding:1.1rem .95rem calc(84px + env(safe-area-inset-bottom,0px))}
+  .hero{padding:1.6rem 1.2rem 0}
+  .hero h2{font-size:1.45rem}
+  .hero-wordmark{font-size:1.3rem}
+  .onda{margin:1.4rem -1.2rem 0}
+  .chat{min-height:400px}
+  /* Alvos de toque no celular: a marca visual continua pequena, o alvo não. */
+  .btn-pequeno{min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:.45rem .7rem}
+  .btn-icone{min-width:40px;min-height:40px}
+  .chip{min-height:40px}
+  .bolha{max-width:92%}
+  .dash-cab{align-items:flex-start;flex-direction:column}
+  .dash-acoes{width:100%}
+  .dash-acoes .campo{flex:1;min-width:0}
+  /* No celular os toasts mantêm a base acima da barra inferior, mas
+     terminam antes da coluna do botão flutuante (88px à direita):
+     nunca ficam atrás do botão nem do painel aberto. */
+  .toasts{left:1rem;right:88px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:none}
+  .toast{width:100%}
+  /* PoupaBot flutuante no celular: o contêiner sobe para ACIMA da barra
+     inferior (barra ~57px + respiro + safe-area) e o painel ocupa
+     quase toda a tela — largura total entre margens de 12px e altura
+     até o teto menos barra inferior, botão e safe-areas. */
+  .bot-flut{right:12px;left:12px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  .bot-painel{width:100%;height:calc(100dvh - 150px - env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- Celular estreito: login, landing e grids em 1 coluna ---------- */
+@media(max-width:560px){
+  /* Login: marca compacta no topo do card e formulário em largura total */
+  .auth-wrap{padding:1rem .85rem calc(1rem + env(safe-area-inset-bottom,0px))}
+  .auth-card{padding:1.5rem 1.15rem 1.35rem}
+  .auth-card .onda{margin:1.4rem -1.15rem -1.35rem}
+  .auth-card .logo{gap:.55rem;align-items:center}
+  .auth-card .logo-img.grande{width:48px;height:48px;border-radius:10px}
+  .auth-card .auth-nome{font-size:1.26rem}
+  .auth-card .auth-slogan{font-size:.72rem}
+  .auth-card h2{font-size:1.18rem;margin:.8rem 0 .25rem}
+  .auth-card p{font-size:.9rem;margin-bottom:1rem}
+  .auth-card .campo{margin-bottom:.8rem}
+  .auth-card .campo input{padding:.68rem .8rem}
+  .auth-card .btn{min-height:46px}
+  .auth-alt{margin-top:1rem}
+  .auth-alt button{padding:.35rem .25rem}
+  /* Landing e formulários: nada de minmax() estourando a viewport */
+  .planos,.form-grade{grid-template-columns:1fr}
+  .hero{padding:1.4rem 1.05rem 0}
+  .hero h2{font-size:1.32rem}
+  .hero .acoes .btn{flex:1 1 100%;justify-content:center}
+  .onda{margin:1.3rem -1.05rem 0}
+  :root{--painel-x:.95rem}
+  .painel{padding-top:1.05rem;padding-bottom:1.05rem}
+  .conteudo{padding:1rem .8rem calc(84px + env(safe-area-inset-bottom,0px))}
+  th,td{padding:.55rem .45rem}
+  /* Topbar: só o ícone do tema, sem o rótulo, pra não apertar a marca */
+  .topbar-mobile .btn-tema span{display:none}
+  .topbar-mobile .btn-tema{padding:.45rem .55rem}
+}
+
+/* ---------- Impressão (Relatórios → PDF) ---------- */
+@media print{
+  .sidebar,.barra-inferior,.topbar-mobile,.toasts,.btn,#mais,.bot-flut{display:none !important}
+  .tabela-wrap{overflow:visible}
+  body{background:#fff}
+  .conteudo{max-width:none;padding:0}
+}
+
+/* Alerta de vencimento no Dashboard: linha de aviso sóbria sobre a
+   superfície, hairline em volta e filete esquerdo fino em âmbar
+   fechado — nada do fundo âmbar chapado de template. Clicável. */
+.alerta-venc{display:flex;align-items:center;gap:.7rem;width:100%;text-align:left;
+  background:var(--superficie);color:var(--texto);
+  border:1px solid var(--borda);border-left:2px solid var(--aviso-texto);
+  border-radius:var(--raio);padding:.75rem 1rem;margin-bottom:var(--esp-secao);cursor:pointer;
+  font:inherit;font-size:.92rem}
+.alerta-venc:hover{background:var(--superficie-2)}
+.alerta-venc-ic{display:flex;flex:none;color:var(--aviso-texto)}
+.alerta-venc-txt{flex:1}
+.alerta-venc-ir{flex:none;font-weight:600;white-space:nowrap;color:var(--verde-texto)}
+
+/* Lembrete mensal de fatura (Dashboard e Cartões): mesmo padrão visual do
+   alerta de vencimento, mas com duas ações — importar agora ou dispensar
+   pelo resto do mês (o aviso volta sozinho no mês seguinte). */
+.alerta-fatura{cursor:default;flex-wrap:wrap}
+.alerta-fatura .alerta-venc-ic{color:var(--verde-texto)}
+.alerta-fatura .btn{flex:none}
+@media (max-width:640px){
+  .alerta-fatura .alerta-venc-txt{flex-basis:calc(100% - 2rem)}
+}
+
+/* ---------- Carregamento inicial (boot) ---------- */
+.boot-load{position:fixed;inset:0;z-index:300;background:var(--fundo);color:var(--suave);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;padding:1rem}
+.boot-load p{font-size:.95rem;font-weight:500}
+.boot-linhas{display:flex;flex-direction:column;gap:.5rem;width:min(260px,70vw)}
+.boot-linhas span{display:block;height:10px;border-radius:6px;background:var(--trilho);
+  animation:boot-pulse 1.15s ease-in-out infinite}
+.boot-linhas span:nth-child(1){width:72%}
+.boot-linhas span:nth-child(2){width:100%;animation-delay:.15s}
+.boot-linhas span:nth-child(3){width:86%;animation-delay:.3s}
+@keyframes boot-pulse{0%,100%{opacity:.45}50%{opacity:1}}
+
+/* ---------- Movimento reduzido ---------- */
+/* Quem pede menos movimento no sistema recebe os mesmos estados, sem a
+   animação: o conteúdo continua aparecendo, só não se desloca. */
+@media (prefers-reduced-motion: reduce){
+  .toast,.sheet-card,.boot-linhas span,.bot-fab,.bot-painel,.pontos span{animation:none}
+  .bot-fab{transition:none}
+  .progresso>div{transition:none}
+  .chat-historico{scroll-behavior:auto}
+  html{scroll-behavior:auto}
+}
+
+/* ---------- Importação de fatura do cartão ---------- */
+/* Cabeçalho de página com ação à direita (Cartões: "Importar fatura"). */
+.cab-pagina{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap}
+.cab-pagina .btn{flex:0 0 auto;margin-top:.2rem}
+/* Modal largo: a tabela de revisão precisa de mais respiro que os demais. */
+.modal-card.largo{max-width:920px}
+.imp-ajuda{color:var(--suave);font-size:.86rem;margin-top:.7rem;display:flex;gap:.45rem;align-items:flex-start}
+.imp-ajuda svg{flex:0 0 auto;margin-top:.1rem;color:var(--verde)}
+.imp-lendo{color:var(--suave);padding:1rem 0 .2rem}
+.imp-erro{background:var(--perigo-suave);color:var(--perigo);border-radius:8px;
+  padding:.8rem 1rem;margin-top:1rem;font-size:.9rem}
+.imp-resumo{color:var(--suave);font-size:.92rem;margin-bottom:.9rem}
+.imp-resumo b{color:var(--texto)}
+.imp-wrap{max-height:46vh;overflow:auto}
+.imp-tab td{vertical-align:top}
+.imp-tab input[type="text"],.imp-tab input[type="date"],.imp-tab input[type="number"],
+.imp-tab select{background:var(--input-fundo);border:1px solid var(--borda);border-radius:7px;
+  padding:.38rem .5rem;font:inherit;font-size:.86rem;color:var(--texto);width:100%;min-width:0}
+.imp-tab input:focus,.imp-tab select:focus{outline:none;border-color:var(--verde)}
+.imp-tab input[type="checkbox"]{width:17px;height:17px;accent-color:var(--verde);margin-top:.5rem}
+.imp-tab .num input{text-align:right}
+.imp-tab tr.imp-fora{opacity:.45}
+.tag-duplicada{display:inline-block;margin-top:.3rem;background:var(--aviso-fundo);
+  color:var(--aviso-texto);font-size:.72rem;font-weight:600;border-radius:6px;padding:.12rem .5rem}
+.imp-rodape{display:flex;justify-content:space-between;align-items:center;gap:1rem;
+  flex-wrap:wrap;margin-top:1rem}
+.imp-rodape .form-acoes{margin-top:0}
+#imp-total{font-weight:600;font-size:.94rem}
+
+/* ---------- Cartões: abas e histórico de faturas por mês ---------- */
+/* As duas visões da página dividem o mesmo cabeçalho: "Meus cartões" é a
+   tela de sempre; "Faturas por mês" é o índice das importações. */
+.abas-cartoes{display:flex;gap:3px;width:min(100%,560px);background:var(--superficie-2);
+  border:1px solid var(--borda);border-radius:10px;padding:3px;margin-bottom:var(--esp-secao)}
+.aba-cartao{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;
+  min-height:42px;background:none;border:none;border-radius:7px;padding:.55rem .7rem;
+  color:var(--suave);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer;
+  transition:background .15s ease,color .15s ease}
+.aba-cartao svg{flex:0 0 auto}
+.aba-cartao:hover{color:var(--texto)}
+.aba-cartao.ativa{background:var(--superficie);color:var(--verde-texto);box-shadow:var(--sombra)}
+.fatura-lista{display:grid}
+.fatura-mes-item{display:flex;align-items:center;gap:.8rem;width:100%;padding:.85rem .35rem;
+  background:none;border:none;border-bottom:1px solid var(--borda);color:var(--texto);
+  font:inherit;text-align:left;cursor:pointer}
+.fatura-mes-item:last-child{border-bottom:none}
+.fatura-mes-item:hover{background:var(--superficie-2)}
+.fatura-mes-item:focus-visible,.aba-cartao:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+.fatura-mes-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:.18rem}
+.fatura-mes-txt b{font-size:.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fatura-mes-txt span{color:var(--suave);font-size:.82rem;line-height:1.35}
+.fatura-mes-total{font-size:1rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fatura-mes-chev{display:flex;color:var(--suave);flex:0 0 auto}
+/* Detalhe do mês (modal): total recalculado das compras vivas, subtotais
+   por categoria e a lista completa dos lançamentos daquele cartão/mês. */
+.fatura-detalhe-total{grid-template-columns:1fr;margin-bottom:1.1rem}
+.fatura-det-sub{font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--suave);margin:1.1rem 0 .55rem}
+.fatura-cat-lista{display:grid}
+.fatura-cat-item{display:flex;align-items:center;gap:.7rem;padding:.5rem 0;border-bottom:1px solid var(--borda)}
+.fatura-cat-item:last-child{border-bottom:none}
+.fatura-cat-itens{flex:1;color:var(--suave);font-size:.84rem}
+.fatura-cat-item b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fatura-det-wrap{max-height:44vh;overflow:auto}
+@media(max-width:640px){
+  .abas-cartoes{width:100%}
+  .aba-cartao{font-size:.84rem;padding:.55rem .4rem}
+  .fatura-mes-item{align-items:flex-start;flex-wrap:wrap}
+  .fatura-mes-total{margin-left:3.15rem}
+  .fatura-mes-chev{margin-left:auto}
+}

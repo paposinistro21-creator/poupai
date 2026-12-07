@@ -1,0 +1,41 @@
+# Poupaí — configuração do Netlify
+# Site 100% estático: a raiz desta pasta é o que vai ao ar.
+
+[build]
+  publish = "."
+  # Sem comando de build: os arquivos já estão prontos.
+  command = ""
+
+# SPA fallback: qualquer rota cai no index.html (o app resolve a navegação)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Headers de segurança básicos
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# JS/CSS podem ficar em cache; o HTML não (para o deploy novo aparecer na hora)
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# Service worker e manifest do PWA: sempre frescos (o SW controla o próprio cache)
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Service-Worker-Allowed = "/"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Content-Type = "application/manifest+json"

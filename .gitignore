@@ -1,0 +1,16 @@
+# Segredos e ambiente
+.env
+.env.*
+*.key
+*.pem
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Dependências e temporários (o projeto roda sem build; isto é só precaução)
+node_modules/
+tmp/
+*.log
