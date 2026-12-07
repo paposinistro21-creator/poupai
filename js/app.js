@@ -2950,6 +2950,17 @@
       const b = $(sel);
       if (b) b.addEventListener("click", alternarTema);
     });
+    // Marca (sidebar no desktop, topbar no celular): clicar — ou
+    // Enter/Espaço com o foco nela — volta ao Dashboard, a tela
+    // principal da área logada (mesmo efeito do item do menu).
+    ["#marca-lateral", "#marca-topo"].forEach((sel) => {
+      const m = $(sel);
+      if (!m) return;
+      m.addEventListener("click", () => navegar("dashboard"));
+      m.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); navegar("dashboard"); }
+      });
+    });
     $("#btn-sair").innerHTML = `${icone("sair", 16)}<span>Sair da conta</span>`;
     $("#btn-sair").addEventListener("click", async () => { await S.signOut(); location.reload(); });
     const btnInstalarApp = $("#btn-instalar-app");
