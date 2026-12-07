@@ -10,7 +10,7 @@
 // ============================================================================
 "use strict";
 
-var CACHE = "poupai-shell-v15";
+var CACHE = "poupai-shell-v16";
 var SHELL = [
   "./",
   "./index.html",
