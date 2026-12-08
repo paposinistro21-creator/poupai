@@ -17,7 +17,7 @@
     ["Assinaturas", "despesa"], ["Compras", "despesa"], ["Contas e serviços", "despesa"],
     ["Outras despesas", "despesa"],
   ];
-  const TABELAS = ["categorias", "receitas", "despesas", "cartoes", "compras_cartao",
+  const TABELAS = ["categorias", "receitas", "despesas", "extras", "cartoes", "compras_cartao",
     "metas", "depositos_meta", "configuracoes", "conversas_granabot"];
   const LS_KEY = "granario_local_v1";
 
@@ -64,19 +64,26 @@
 
   // ---------------- backend LOCAL (localStorage) ----------------
   function localLer() {
+    let salvo = null;
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) salvo = JSON.parse(raw);
     } catch (e) { /* ignora e recria */ }
     const estado = {
       profile: { nome: "", email: "", plano: "essencial" },
       categorias: CATEGORIAS_PADRAO.map(([nome, tipo]) => ({
         id: crypto.randomUUID(), nome, tipo, cor: "#16A36A",
       })),
-      receitas: [], despesas: [], cartoes: [], compras_cartao: [],
+      receitas: [], despesas: [], extras: [], cartoes: [], compras_cartao: [],
       metas: [], depositos_meta: [], configuracoes: [], conversas_granabot: [],
       cadastros_interesse: [],
     };
+    if (salvo && typeof salvo === "object") {
+      // Estado salvo por versão anterior: mantém tudo que existe e preenche
+      // com o padrão as chaves que ainda não existiam (ex.: `extras`).
+      for (const k of Object.keys(estado))
+        if (salvo[k] !== undefined) estado[k] = salvo[k];
+    }
     localSalvar(estado);
     return estado;
   }

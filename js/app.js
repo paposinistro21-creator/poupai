@@ -99,6 +99,7 @@
     chevd: '<path d="m9 18 6-6-6-6"/>',
     lixeira: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    maleta: '<rect x="2.5" y="7.5" width="19" height="13" rx="2.5"/><path d="M8.5 7.5V6A3.5 3.5 0 0 1 12 2.5h0A3.5 3.5 0 0 1 15.5 6v1.5"/><path d="M2.5 12.5h19"/>',
   };
   const icone = (nome, tam = 20) =>
     `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
@@ -455,6 +456,7 @@
   const PAGINAS = [
     ["dashboard", "dashboard", "Dashboard"],
     ["receitas", "receitas", "Receitas"], ["despesas", "despesas", "Despesas"],
+    ["extras", "maleta", "Extras"],
     ["cartoes", "cartoes", "Cartões"], ["metas", "metas", "Metas"],
     ["relatorios", "relatorios", "Relatórios"],
     ["config", "config", "Configurações"],
@@ -467,7 +469,7 @@
   // O PoupaBot também não é mais página: virou assistente flutuante,
   // presente em todas as telas (ver montarBotFlutuante).
   const ROTAS_BARRA = ["dashboard", "despesas", "receitas"];
-  const ROTAS_MAIS = ["cartoes", "metas", "relatorios", "config"];
+  const ROTAS_MAIS = ["cartoes", "metas", "extras", "relatorios", "config"];
   const infoPagina = (id) => PAGINAS.find((p) => p[0] === id);
 
   function montarNav() {
@@ -559,7 +561,7 @@
     montarNav();
     const render = {
       inicio: renderInicio, dashboard: renderDashboard, receitas: renderReceitas,
-      despesas: renderDespesas, cartoes: renderCartoes, metas: renderMetas,
+      despesas: renderDespesas, extras: renderExtras, cartoes: renderCartoes, metas: renderMetas,
       relatorios: renderRelatorios, config: renderConfig,
     }[pagina];
     render();
@@ -1212,6 +1214,97 @@
     $$("[data-excluir-cat]").forEach((b) => b.addEventListener("click", async () => {
       if (!(await confirmarAcao("Excluir categoria", "Os lançamentos dessa categoria ficam como \u201CSem categoria\u201D. Essa ação não pode ser desfeita.", "Excluir categoria"))) return;
       try { await S.remove("categorias", b.dataset.excluirCat); mensagem("Categoria excluída."); renderDespesas(); }
+      catch (e) { tratarErro(e); }
+    }));
+  }
+
+  // ---------------- Extras (dias de trabalho extra — caixinha separada) ----
+  // Os extras NÃO são receitas: não entram no saldo nem nos totais das
+  // outras páginas. É o dinheiro que o usuário junta à parte, dia a dia,
+  // para depois passar para uma conta separada.
+  let extraEditando = null;
+
+  function renderExtras() {
+    const d = S.dados;
+    const lista = (d.extras || []).slice().sort((a, b) =>
+      a.data === b.data ? (a.criado_em < b.criado_em ? 1 : -1) : (a.data < b.data ? 1 : -1));
+    const ed = extraEditando ? lista.find((x) => x.id === extraEditando) : null;
+    const r = C.resumoExtras(d);
+    // Formulário de novo extra já nasce com o último valor usado: marcar o
+    // extra de amanhã costuma ser repetir o valor de hoje (ex.: R$ 70/dia).
+    const ultimoValor = !ed && lista.length ? lista[0].valor : "";
+    // Histórico agrupado por mês, do mais recente para o mais antigo, com
+    // o subtotal de cada mês — leitura de extrato, como nas demais páginas.
+    const grupos = [];
+    lista.forEach((x) => {
+      const chave = x.data.slice(0, 7);
+      let g = grupos[grupos.length - 1];
+      if (!g || g.chave !== chave) { g = { chave, itens: [] }; grupos.push(g); }
+      g.itens.push(x);
+    });
+    const rotuloMes = (chave) => nomeMes(Number(chave.slice(0, 4)), Number(chave.slice(5, 7)));
+    const subtotal = (g) => g.itens.reduce((a, x) => a + Number(x.valor), 0);
+    const diasNoGrupo = (g) => new Set(g.itens.map((x) => x.data)).size;
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Extras</h2>
+    <p class="pagina-sub">Dias de trabalho extra, separados das receitas: a caixinha que você junta para a conta separada.</p>
+
+    <section class="extrato" id="ext-faixa" aria-label="Resumo dos extras">
+      <div class="extrato-item"><div class="rotulo">Total juntado</div><div class="valor positivo" id="ext-faixa-total">${fmt(r.total)}</div><div class="extra">desde o primeiro extra registrado</div></div>
+      <div class="extrato-item"><div class="rotulo">Total deste mês</div><div class="valor positivo" id="ext-faixa-mes">${fmt(r.totalMes)}</div><div class="extra">em ${nomeMes(new Date().getFullYear(), new Date().getMonth() + 1)}</div></div>
+      <div class="extrato-item"><div class="rotulo">Dias de extra</div><div class="valor" id="ext-faixa-dias">${r.dias}</div><div class="extra">${r.diasMes} neste mês</div></div>
+      <div class="extrato-item"><div class="rotulo">Média por dia</div><div class="valor" id="ext-faixa-media">${fmt(r.media)}</div><div class="extra">por dia de extra trabalhado</div></div>
+    </section>
+
+    <section class="painel"><h3>${ed ? "Editar extra" : "Novo extra"}</h3>
+      <form id="form-extra">
+        <div class="form-grade">
+          <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}" placeholder="Ex.: Bico de garçom (opcional)"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ultimoValor}"></div>
+          <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
+        </div>
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar extra"}</button>
+          ${ed ? '<button class="btn btn-painel" type="button" id="ext-cancelar">Cancelar edição</button>' : ""}
+        </div>
+      </form>
+    </section>
+
+    <section class="painel"><h3>Histórico</h3>
+      ${lista.length ? grupos.map((g) => `
+      <div class="grupo-mes"><b>${rotuloMes(g.chave)}</b><span>${diasNoGrupo(g)} ${diasNoGrupo(g) === 1 ? "dia" : "dias"} · <b>${fmt(subtotal(g))}</b></span></div>
+      <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="num">Valor</th><th></th></tr></thead>
+      <tbody>${g.itens.map((x) => `<tr>
+        <td>${fmtData(x.data)}</td><td>${esc(x.descricao)}</td>
+        <td class="num positivo">${fmt(x.valor)}</td>
+        <td class="td-acoes">
+          <button class="btn btn-painel btn-pequeno" data-editar="${x.id}">Editar</button>
+          <button class="btn btn-perigo btn-pequeno" data-excluir="${x.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`).join("")
+      : '<div class="vazio">Nenhum extra por aqui ainda. Fez um bico hoje? Registre no formulário acima — dia e valor — e acompanhe aqui quanto já juntou, separado das suas receitas.</div>'}
+    </section>`;
+
+    $("#form-extra").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      try {
+        const row = {
+          descricao: String(fd.get("descricao") || "").trim() || "Extra",
+          valor: V.valor(fd.get("valor")),
+          data: V.data(fd.get("data")),
+        };
+        if (extraEditando) { await S.update("extras", extraEditando, row); extraEditando = null; mensagem("Extra atualizado."); }
+        else { await S.insert("extras", row); mensagem("Extra adicionado."); }
+        renderExtras();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    const cancelar = $("#ext-cancelar");
+    if (cancelar) cancelar.addEventListener("click", () => { extraEditando = null; renderExtras(); });
+    $$("[data-editar]").forEach((b) => b.addEventListener("click", () => { extraEditando = b.dataset.editar; renderExtras(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    $$("[data-excluir]").forEach((b) => b.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Excluir extra", "O dia de extra some do histórico e deixa de contar no total juntado. Essa ação não pode ser desfeita.", "Excluir extra"))) return;
+      try { await S.remove("extras", b.dataset.excluir); mensagem("Extra excluído."); renderExtras(); }
       catch (e) { tratarErro(e); }
     }));
   }
@@ -2940,7 +3033,7 @@
           plano: S.profile?.plano || "essencial",
         },
         categorias: d.categorias || [], receitas: d.receitas || [],
-        despesas: d.despesas || [], cartoes: d.cartoes || [],
+        despesas: d.despesas || [], extras: d.extras || [], cartoes: d.cartoes || [],
         compras_cartao: d.compras_cartao || [], metas: d.metas || [],
         depositos_meta: d.depositos_meta || [], configuracoes: d.configuracoes || [],
       };

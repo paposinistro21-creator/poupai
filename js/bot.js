@@ -31,17 +31,30 @@
       const c = dados.categorias.find((x) => x.id === id);
       return c ? c.nome : "Sem categoria";
     };
-    const temDados = dados.receitas.length > 0 || dados.despesas.length > 0;
+    const temDados = dados.receitas.length > 0 || dados.despesas.length > 0 ||
+      (dados.extras || []).length > 0;
 
     if (!temDados) {
-      return "Ainda não encontrei receitas nem despesas cadastradas, então não consigo calcular nada por enquanto. Cadastre seus primeiros lançamentos nas páginas Receitas e Despesas e depois me pergunte de novo — respondo só com os seus números reais.";
+      return "Ainda não encontrei receitas, despesas nem extras cadastrados, então não consigo calcular nada por enquanto. Cadastre seus primeiros lançamentos nas páginas Receitas, Despesas e Extras e depois me pergunte de novo — respondo só com os seus números reais.";
     }
 
     const tem = (...termos) => termos.some((t) => p.includes(t));
 
     // Pedidos de alteração/exclusão: o bot nunca mexe nos dados.
     if (tem("apaga", "apague", "exclu", "delet", "altera", "alterar", "muda o valor", "corrige")) {
-      return "Eu só consulto e analiso os seus dados — nunca altero nem excluo nada. Para mudar um lançamento, use as páginas Receitas, Despesas, Cartões ou Metas.";
+      return "Eu só consulto e analiso os seus dados — nunca altero nem excluo nada. Para mudar um lançamento, use as páginas Receitas, Despesas, Extras, Cartões ou Metas.";
+    }
+
+    // Extras (bicos): caixinha separada das receitas — vem antes dos
+    // handlers genéricos de "ganhei/receita" para não misturar os totais.
+    if (tem("extra", "extras", "bico", "bicos")) {
+      const ex = C.resumoExtras(dados);
+      if (!ex.dias) {
+        return "Você ainda não registrou nenhum dia de extra. Quando fizer um bico, marque o dia e o valor na página Extras — lá o total fica separado das suas receitas, juntando para a sua conta separada.";
+      }
+      let texto = `Seus extras ficam separados das receitas. No total, você já juntou ${fmt(ex.total)} em ${ex.dias} ${ex.dias === 1 ? "dia" : "dias"} de extra (média de ${fmt(ex.media)} por dia).`;
+      texto += `\nEm ${nomeMes}: ${fmt(ex.totalMes)} em ${ex.diasMes} ${ex.diasMes === 1 ? "dia" : "dias"}.`;
+      return texto;
     }
 
     if (tem("maior despesa", "maior gasto")) {
@@ -145,10 +158,10 @@
     }
 
     if (tem("ajuda", "o que voce faz", "que perguntas")) {
-      return "Posso responder com os seus dados reais. Experimente:\n• Quanto gastei este mês?\n• Qual foi minha maior despesa?\n• Quanto recebi nos últimos três meses?\n• Quais categorias mais consumiram meu dinheiro?\n• Como está minha evolução financeira?\n• Como estão minhas metas?\n• Tenho contas a vencer?\n• Me dá um resumo do mês.";
+      return "Posso responder com os seus dados reais. Experimente:\n• Quanto gastei este mês?\n• Qual foi minha maior despesa?\n• Quanto recebi nos últimos três meses?\n• Quanto já juntei de extras?\n• Quais categorias mais consumiram meu dinheiro?\n• Como está minha evolução financeira?\n• Como estão minhas metas?\n• Tenho contas a vencer?\n• Me dá um resumo do mês.";
     }
 
-    return "Não entendi bem. Posso falar de gastos do mês, maior despesa, receitas dos últimos 3 meses, categorias, metas, contas a vencer, cartões, evolução e resumo. Tente uma das sugestões abaixo.";
+    return "Não entendi bem. Posso falar de gastos do mês, maior despesa, receitas dos últimos 3 meses, extras, categorias, metas, contas a vencer, cartões, evolução e resumo. Tente uma das sugestões abaixo.";
   }
 
   window.GranaBot = { responder };

@@ -118,6 +118,24 @@
     });
   }
 
+  // ---- Extras (dias de trabalho extra — caixinha SEPARADA das receitas) ----
+  // Não entra em saldoAtual nem nos totais de receitas/despesas: é o total
+  // que o usuário junta à parte. "Dias" conta datas distintas (um dia pode
+  // ter mais de um lançamento); a média é por dia de extra.
+  function resumoExtras(dados, hoje = new Date()) {
+    const extras = dados.extras || [];
+    const { inicio, fim } = periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+    const doMes = extras.filter((e) => noPeriodo(e.data, inicio, fim));
+    const dias = new Set(extras.map((e) => e.data)).size;
+    const diasMes = new Set(doMes.map((e) => e.data)).size;
+    const total = soma(extras);
+    return {
+      total, totalMes: soma(doMes), dias, diasMes,
+      media: dias ? round2(total / dias) : 0,
+      mediaMes: diasMes ? round2(soma(doMes) / diasMes) : 0,
+    };
+  }
+
   // ---- Cartões (espelho de db.py) ----
   const totalComprasCartao = (dados, cartaoId) =>
     soma(dados.compras_cartao.filter((c) => c.cartao_id === cartaoId), "valor_total");
@@ -162,6 +180,6 @@
     round2, periodoMes, totalReceitas, totalDespesas, saldoAtual, totaisDoMes,
     porCategoria, maior, ultimasMovimentacoes, contasAVencer, comparacaoMeses,
     serieMensal, evolucaoPatrimonio, totalComprasCartao, limiteDisponivel,
-    progressoMeta, previsaoConclusaoMeta,
+    progressoMeta, previsaoConclusaoMeta, resumoExtras,
   };
 })();
