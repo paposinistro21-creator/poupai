@@ -229,6 +229,15 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
   .extrato-3{grid-template-columns:1fr}
   .extrato-3 .extrato-item:nth-child(3){grid-column:auto}
 }
+/* Cabeçalho de grupo por mês (histórico da página Extras): linha seca com
+   o nome do mês à esquerda e dias + subtotal à direita, separada por um
+   filete — leitura de extrato, sem caixa nem fundo tonal. */
+.grupo-mes{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;
+  margin:1.15rem 0 .55rem;padding-bottom:.45rem;border-bottom:1px solid var(--borda)}
+.grupo-mes:first-of-type{margin-top:.2rem}
+.grupo-mes b{font-size:.98rem}
+.grupo-mes span{color:var(--suave);font-size:.88rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.grupo-mes span b{color:var(--texto);font-size:.92rem}
 /* Recursos da página inicial: lista com filetes, não grade de cards. */
 .recursos{display:grid;grid-template-columns:1fr 1fr;column-gap:2.2rem;margin-bottom:var(--esp-secao)}
 .recurso{display:flex;gap:.8rem;padding:1rem .1rem;border-bottom:1px solid var(--borda)}
