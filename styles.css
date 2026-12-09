@@ -965,11 +965,24 @@ tbody tr:hover td{background:var(--superficie-2)}
 .aba-cartao.ativa{background:var(--superficie);color:var(--verde-texto);box-shadow:var(--sombra)}
 .fatura-lista{display:grid}
 .fatura-mes-item{display:flex;align-items:center;gap:.8rem;width:100%;padding:.85rem .35rem;
-  background:none;border:none;border-bottom:1px solid var(--borda);color:var(--texto);
-  font:inherit;text-align:left;cursor:pointer}
+  border-bottom:1px solid var(--borda);color:var(--texto)}
 .fatura-mes-item:last-child{border-bottom:none}
 .fatura-mes-item:hover{background:var(--superficie-2)}
-.fatura-mes-item:focus-visible,.aba-cartao:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+.fatura-mes-abrir{display:flex;align-items:center;gap:.8rem;flex:1;min-width:0;
+  background:none;border:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0}
+.fatura-mes-abrir:focus-visible,.aba-cartao:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+/* Status da fatura do mês: aberta (neutro) ou paga (verde), na lista e no
+   detalhe. O botão "Marcar como paga" mora na linha, fora do botão que
+   abre o detalhe (botão dentro de botão não existe em HTML). */
+.fatura-status{font-weight:600}
+.fatura-status.paga{color:var(--verde-texto)}
+.fatura-status.aberta{color:var(--suave)}
+.fatura-det-status{margin:.2rem 0 .4rem;color:var(--suave);font-size:.9rem}
+.fatura-det-status b{color:var(--texto)}
+.fatura-det-status b.fatura-status.paga{color:var(--verde-texto)}
+/* Diálogo de pagamento: os três números que o Lucas pediu para conferir
+   antes de confirmar — total, limite liberado e saldo depois. */
+.fatura-pag-resumo{grid-template-columns:1fr;margin-bottom:1.1rem}
 .fatura-mes-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:.18rem}
 .fatura-mes-txt b{font-size:.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fatura-mes-txt span{color:var(--suave);font-size:.82rem;line-height:1.35}
@@ -990,6 +1003,7 @@ tbody tr:hover td{background:var(--superficie-2)}
   .abas-cartoes{width:100%}
   .aba-cartao{font-size:.84rem;padding:.55rem .4rem}
   .fatura-mes-item{align-items:flex-start;flex-wrap:wrap}
+  .fatura-mes-abrir{flex-wrap:wrap}
   .fatura-mes-total{margin-left:3.15rem}
   .fatura-mes-chev{margin-left:auto}
 }
