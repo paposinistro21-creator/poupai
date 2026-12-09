@@ -28,6 +28,17 @@ colors:
   negativo-escuro: "#DE6B62"
   sidebar-escura: "#040B14"
   sidebar-clara: "#050E1A"
+  sidebar-v24-fundo: "#0B1420"
+  sidebar-v24-secundario: "#111E2D"
+  sidebar-v24-hover: "#172535"
+  sidebar-v24-verde: "#20B486"
+  sidebar-v24-destaque: "#39C99A"
+  sidebar-v24-ativa: "#16352F"
+  sidebar-v24-texto: "#F1F5F9"
+  sidebar-v24-suave: "#98A8BA"
+  sidebar-v24-categoria: "#77899D"
+  sidebar-v24-borda: "#253140"
+  sidebar-v24-perigo: "#E05C65"
   fundo-receitas-claro: "#F8FAFC"
   borda-receitas-claro: "#E2E8F0"
 typography:
@@ -90,10 +101,10 @@ components:
     rounded: "{rounded.controle}"
     padding: "0.58rem 1.05rem"
   nav-item-active:
-    backgroundColor: "rgba(99,102,241,.26)"
-    textColor: "#FFFFFF"
-    rounded: "{rounded.controle}"
-    padding: "0.55rem 0.7rem"
+    backgroundColor: "#16352F"
+    textColor: "#39C99A"
+    rounded: "6px"
+    padding: "0 0.5rem 0 1rem"
 ---
 
 ## Overview
@@ -115,7 +126,7 @@ Azul-marinho `#0B1728` é a tinta estrutural: texto principal no tema claro e ba
 
 **Escala escura da referência visual global (2026-12-06):** o tema escuro segue a imagem de referência aprovada pelo Lucas — fundo profundo `#050D19`, sidebar quase-preta `#040B14` (no claro, `#050E1A`), superfícies em degraus de azul escuro (`#0B1B2E` e `#0A1828`), bordas `#12263D`/`#1E3A56`, texto `#F2F7FA` e secundário `#8CA3B8`. O esmeralda da referência é `#10B981` (linhas de gráfico e acentos pontuais). Desde a passada anti-template, o neon `#2EE6A8` saiu de tudo: texto verde e positivo no escuro usam o degrau fechado `#4CC38A`, e o negativo é o tijolo fechado `#DE6B62` (o rosa `#F26076` saiu). No tema claro, os neutros slate da referência (`#F8FAFC`/`#FFFFFF`/`#F1F5F9`/`#E2E8F0`/`#CBD5E1`) viraram os tokens globais de fundo, superfície e borda.
 
-**Estado ativo da navegação é verde** (decisão do redesign global, substituindo o índigo da rodada de Receitas): fundo translúcido `rgba(16,185,129,.16)` sobre a sidebar escura, ícone em esmeralda-claro (`--verde-claro`); sobre superfícies (barra inferior e folha "Mais"), o texto ativo usa `#0F7A50` no claro e `#34D399` no escuro, e a linha indicadora `#10B981` nos dois temas. O item ativo da sidebar ganha ainda um chevron à direita. Tokens: `--nav-ativa-fundo`, `--nav-ativa-texto`, `--nav-ativa-linha`.
+**Estado ativo da navegação é verde** (decisão do redesign global, substituindo o índigo da rodada de Receitas): sobre superfícies (barra inferior e folha "Mais"), o texto ativo usa `#0F7A50` no claro e `#34D399` no escuro, e a linha indicadora `#10B981` nos dois temas (tokens `--nav-ativa-texto`, `--nav-ativa-linha`). **Na sidebar, a v24 (abaixo) substitui este tratamento:** fundo sólido verde-petróleo `#16352F`, ícone e texto em `#39C99A` e barra vertical de 3px em `#20B486` na borda esquerda do menu — tokens `--sb-*`.
 
 **Precisão da tela de Receitas (tema claro):** nesta superfície, fundo e bordas usam os neutros slate `#F8FAFC` e `#E2E8F0`, aplicados com escopo via classe de página (`body.pg-receitas`, ligada pelo `navegar()` e removida nas demais páginas) — desde o redesign global, esses valores coincidem com os tokens globais claros, e a regra escopada permanece como garantia explícita da superfície. Superfícies seguem brancas (`#FFFFFF`) e o tema escuro mantém os tokens escuros globais na mesma tela — o tratamento de componentes é idêntico nos dois temas.
 
@@ -125,7 +136,7 @@ Uma única família, **Inter** (fixada pelo brief do produto; é a face de traba
 
 ## Layout
 
-Desktop: sidebar fixa de 244px quase-preta + conteúdo com largura máxima de 1280px. Mobile (≤860px): sidebar some, topbar mínima de 53px (marca + tema) e barra inferior fixa com destinos rotulados + "Mais". A assinatura de layout é a **faixa de extrato** (`.extrato`): TODOS os resumos numéricos — Dashboard, Cartões, Relatórios e as faixas de indicadores de Receitas e Despesas — vivem numa única superfície dividida por filetes verticais, em vez de grades de cards. **A antiga exceção do Dashboard foi revogada na passada anti-template (2026-12-06):** os 4 cards de KPI da referência visual (selo tonal circular, sparkline, raio 16px) saíram; os indicadores do Dashboard são a faixa de extrato comum, com a variação real vs. mês anterior como linha de contexto seca sob o valor. Abaixo da faixa, Evolução Financeira em duas linhas secas sem área (2fr) ao lado do donut de categorias (1fr), Últimas Movimentações em lista com ícone linear seco e Metas com o percentual em texto. Nenhuma superfície usa grade de cards para números. Painéis são superfícies com borda de 1px e respiro de 1.4rem entre seções. O ritmo vive em tokens nomeados, não em valores soltos: `--esp-secao` (1.4rem, entre grupos maiores — margens de painel, faixa de extrato, hero, cabeçalho do dashboard e grades pareadas), `--esp-campos` (0.9rem, dentro dos grupos — grades de campos, filtros, zonas do chat) e `--painel-x` (1.3rem de largura interna do painel; 0.95rem no celular estreito). Sempre mais espaço acima de um título do que abaixo. Agrupamento é por proximidade antes de contêiner: os filtros de Receitas e Despesas moram dentro do painel da tabela que filtram. A faixa de extrato, quando aparece dentro de um painel (Cartões), vira uma seção dele — filetes de ponta a ponta, sem borda nem sombra próprias; card aninhado não existe. A página é uma coluna flex: o chat da PoupaBot ocupa a altura disponível por estrutura (`flex:1`), sem alturas calculadas com números mágicos. No mobile, marcas visuais pequenas mantêm alvos de toque de pelo menos 40px.
+Desktop: sidebar em trilho fixo de 72px que expande para 256px em overlay sobre o conteúdo (v24, abaixo; o conteúdo reserva sempre 72px) + conteúdo com largura máxima de 1280px. Mobile (≤860px): sidebar some, topbar mínima de 53px (marca + tema) e barra inferior fixa com destinos rotulados + "Mais". A assinatura de layout é a **faixa de extrato** (`.extrato`): TODOS os resumos numéricos — Dashboard, Cartões, Relatórios e as faixas de indicadores de Receitas e Despesas — vivem numa única superfície dividida por filetes verticais, em vez de grades de cards. **A antiga exceção do Dashboard foi revogada na passada anti-template (2026-12-06):** os 4 cards de KPI da referência visual (selo tonal circular, sparkline, raio 16px) saíram; os indicadores do Dashboard são a faixa de extrato comum, com a variação real vs. mês anterior como linha de contexto seca sob o valor. Abaixo da faixa, Evolução Financeira em duas linhas secas sem área (2fr) ao lado do donut de categorias (1fr), Últimas Movimentações em lista com ícone linear seco e Metas com o percentual em texto. Nenhuma superfície usa grade de cards para números. Painéis são superfícies com borda de 1px e respiro de 1.4rem entre seções. O ritmo vive em tokens nomeados, não em valores soltos: `--esp-secao` (1.4rem, entre grupos maiores — margens de painel, faixa de extrato, hero, cabeçalho do dashboard e grades pareadas), `--esp-campos` (0.9rem, dentro dos grupos — grades de campos, filtros, zonas do chat) e `--painel-x` (1.3rem de largura interna do painel; 0.95rem no celular estreito). Sempre mais espaço acima de um título do que abaixo. Agrupamento é por proximidade antes de contêiner: os filtros de Receitas e Despesas moram dentro do painel da tabela que filtram. A faixa de extrato, quando aparece dentro de um painel (Cartões), vira uma seção dele — filetes de ponta a ponta, sem borda nem sombra próprias; card aninhado não existe. A página é uma coluna flex: o chat da PoupaBot ocupa a altura disponível por estrutura (`flex:1`), sem alturas calculadas com números mágicos. No mobile, marcas visuais pequenas mantêm alvos de toque de pelo menos 40px.
 
 ## Elevation & Depth
 
@@ -138,7 +149,7 @@ Raio padrão de 9px em superfícies e painéis (`--raio`), 10px no painel da Pou
 ## Components
 
 - **Botões**: primário verde-ação (um por vista), contorno neutro, painel, perigo fantasma. Estados: hover, `:active` com deslocamento de 1px, `:focus-visible` com anel verde de 2px, desabilitado a 55%.
-- **Navegação**: item ativo = fundo esmeralda translúcido + texto branco + ícone em esmeralda-claro + chevron à direita na sidebar; sem barra lateral. Barra inferior mobile com indicador superior de 3px em esmeralda no item ativo, texto ativo em verde (degrau por tema) e rótulo sempre visível. A folha "Mais" usa o mesmo verde no item ativo. O rodapé da sidebar mostra o usuário com avatar circular de iniciais reais do nome (o sistema não tem foto de perfil) e, no plano Premium, uma coroa dourada em SVG ao lado do plano.
+- **Navegação**: na sidebar (v24), item ativo = fundo sólido `#16352F` + ícone e texto em `#39C99A` + barra vertical de 3px em `#20B486` na borda esquerda do menu, visível recolhido e expandido; sem chevron. Barra inferior mobile com indicador superior de 3px em esmeralda no item ativo, texto ativo em verde (degrau por tema) e rótulo sempre visível. A folha "Mais" usa o mesmo verde no item ativo. O rodapé da sidebar é institucional e integrado: avatar circular de iniciais reais do nome (o sistema não tem foto de perfil), nome, e-mail e plano do usuário logado (coroa dourada em SVG no Premium) e as ações Instalar/Tema/Sair como linhas de menu no mesmo padrão dos itens — sem botões-caixa com borda própria.
 - **Faixa de extrato** (`.extrato` / `.extrato-compacto`): rótulo, valor tabular, linha extra de contexto. É o componente-assinatura; novos resumos numéricos nascem aqui, não em cards — sem exceção, nem no Dashboard. A variante `.extrato-3` (3 itens) é a faixa de indicadores de Receitas e de Despesas — total do filtro (verde em Receitas, vermelho em Despesas), quantidade de lançamentos e recorrentes — alimentada pela mesma lista filtrada que monta a tabela de cada página, para faixa e histórico nunca divergirem; ela entra no lugar do total que antes vivia no subtítulo da página.
 - **Indicadores do Dashboard**: a faixa de extrato comum (`.extrato`), sem exceção — rótulo em caixa-alta, valor tabular e a variação real vs. mês anterior (`comparacaoMeses`; saldo usa `evolucaoPatrimonio`) como linha `.extra` seca sob o valor, com o percentual em verde/vermelho fechados. Sem base de comparação, a linha vira texto neutro ("sem base de comparação no mês anterior") — nunca um percentual inventado. Sem selo de ícone, sem sparkline: os antigos `.kpi-card`/`.kpi-selo`/`.spark` foram removidos do CSS e do app.js na passada anti-template.
 - **Donut de categorias** (Dashboard): anel SVG fino (traço 13) com as 5 maiores categorias + "Outros", total real das despesas do período no centro e legenda com percentual pt-BR calculado da mesma soma. Paleta categórica fixa de tons fechados: `#4E7CA1`, `#5E927A`, `#B08D57`, `#A15E5E`, `#7A7390`, `#64748B` (Outros) — nada das cores doces de template (`#F26076`, `#2E9BFF` etc. saíram).
@@ -161,3 +172,96 @@ Raio padrão de 9px em superfícies e painéis (`--raio`), 10px no painel da Pou
 - **Do** preservar foco visível, Esc em diálogos e alvos ≥44px no mobile; **don't** lançar componente interativo sem os estados hover/foco/ativo/desabilitado.
 - **Do** desabilitar o botão de envio enquanto o formulário salva (o estilo `.btn[disabled]` já existe para isso); **don't** deixar um toque duplo duplicar um lançamento.
 - **Don't** introduzir gradientes, vidro/blur decorativo, sombras coloridas ou uma segunda família tipográfica.
+
+## Atualização v22 — fintech premium (direção nova do Lucas)
+
+O redesign v22 substitui a rigidez "zero gradiente / zero sombra" das
+passadas anteriores por uma direção de banco digital moderno, aprovada
+pelo Lucas:
+
+- **Gradientes sutis permitidos** — só em três lugares: botão primário
+  (`.btn-verde`), botão de ação flutuante (+) e painel do saldo
+  (`.saldo-hero`, token `--hero-fundo`). Nada de gradiente decorativo
+  em cards comuns, fundos de página ou gráficos.
+- **Sombras suaves** voltam aos painéis via `--sombra` (curta e
+  discreta); elevação real continua em `--sombra-modal`.
+- **Tema escuro é o padrão inicial**; a escolha salva do usuário vence.
+- **Tipografia só de sistema** — nenhuma fonte externa (PWA offline).
+- **Menu lateral recolhível** no desktop (76px, só ícones + tooltip),
+  navegação agrupada (Finanças / Planejamento / Sistema) e preferência
+  persistida (`menu_recolhido`, mesmo mecanismo do tema).
+  **Substituído na v23 (2026-12-08):** o Lucas avaliou o menu da v22
+  como estreito, vazio e inacabado e especificou o comportamento novo —
+  o trilho de 76px é o estado permanente; passar o mouse expande para
+  250px em **overlay** (sidebar `position:fixed`, conteúdo reserva
+  sempre 76px e nunca se move), com intenção de hover de 140ms (a
+  janela do tooltip), foco de teclado expande na hora e, no toque, o
+  primeiro toque só expande. **Não há mais toggle manual nem
+  persistência** (`menu_recolhido` aposentado). Item ativo ganha filete
+  esmeralda de 3px na borda esquerda do menu, visível nos dois estados;
+  ícones de navegação e do rodapé padronizados em 20px.
+- **Saldo total é o elemento principal do Dashboard** (`.saldo-hero`),
+  com indicadores discretos do período e um painel de **Insights** que
+  só mostra cálculo real (maior categoria, variação vs. mês anterior,
+  meta mais avançada) — sem base, sem linha.
+- **Movimentações em lista** (Receitas/Despesas): grupos por dia, selo
+  da categoria com inicial, valor à direita, ações por ícone — os
+  mesmos `data-editar`/`data-excluir`/`data-pagar` de antes.
+- **FAB (+)** acima da PoupaBot com Nova receita / Nova despesa (modal
+  existente). **Não há "Nova transferência"**: o Poupaí tem saldo único,
+  sem contas — botão sem função não entra.
+- A PoupaBot, o cálculo (`calc.js`), os dados (`store.js`) e a
+  impressão premium v18 **não mudaram**.
+
+## Atualização v24 — sidebar premium (brief do Lucas, 2026-12-09)
+
+Redesign do menu lateral com estética de banco digital: cores sólidas,
+superfícies discretas e **nenhum** gradiente, neon, glow ou sombra
+colorida na sidebar — mesmo com os gradientes sutis da v22 permitidos
+em outros três lugares do app. Substitui os detalhes da v23 citados
+na seção anterior (larguras, atrasos de hover e ausência de fixação).
+
+- **Tokens centralizados `--sb-*`** (em `:root`, valem para os dois
+  temas — a sidebar é uma superfície escura também no tema claro):
+  fundo `#0B1420`, secundário `#111E2D`, hover `#172535`, verde
+  institucional `#20B486`, destaque `#39C99A`, fundo do item ativo
+  `#16352F`, texto `#F1F5F9`, secundário `#98A8BA`, categorias
+  `#77899D`, bordas `#253140`, destrutivo `#E05C65`; larguras
+  `--sb-larg-recolhida: 72px` e `--sb-larg-expandida: 256px`. Os
+  aliases `--sidebar-*` apontam para os mesmos tokens.
+- **Comportamento**: trilho de 72px por padrão (só ícones de 20px
+  centralizados numa coluna fixa, tooltips, indicador de seleção e
+  avatar compacto); hover expande para 256px em overlay após ~100ms
+  de permanência, com transição de 200ms e recolhimento ~300ms após
+  a saída — sem recolher com foco dentro do menu. O respiro
+  horizontal é idêntico nos dois estados, então **os ícones não
+  mudam de posição** ao expandir; os textos entram por opacidade.
+  `prefers-reduced-motion` zera as transições. No toque (tablet),
+  mantém o comportamento da v23: primeiro toque só expande.
+- **Fixar o menu**: botão discreto no cabeçalho (só visível
+  expandido) fixa o menu aberto; a preferência é salva
+  (`granario_menu_fixo_v1`, mesmo mecanismo local do tema) e, com o
+  menu fixado, hover/foco/toque não recolhem.
+- **Cabeçalho**: recolhido, só o símbolo da marca centralizado;
+  expandido, símbolo + "Poupaí" + botão de fixar. Sem efeitos no logo.
+- **Categorias reais do produto** (nenhuma página fictícia, rotas
+  intactas): VISÃO GERAL — Dashboard; FINANCEIRO — Receitas,
+  Despesas, Cartões, Extras; PLANEJAMENTO — Metas; ANÁLISES —
+  Relatórios; ADMINISTRAÇÃO — Configurações.
+- **Itens**: 42px de altura, tipografia 14px/500, ícone de 20px com
+  12px até o texto, raio 6px, sem borda própria. Estados: padrão,
+  hover (`#172535`, distinto da seleção), pressionado (`#111E2D`),
+  foco por teclado (anel interno de 2px em `#39C99A`), desabilitado
+  (opacidade 45%). Ativo: fundo `#16352F`, ícone/texto `#39C99A`,
+  peso 600, barra de 3px em `#20B486` na borda esquerda do menu e
+  `aria-current="page"`.
+- **Rodapé institucional integrado** (o ponto da foto que o Lucas
+  mandou): some a aparência de botões quadrados isolados. Expandido:
+  avatar de iniciais + nome real + e-mail (quando não é o próprio
+  nome exibido) + plano, e Instalar o Poupaí / Alternar tema / Sair
+  como **linhas de menu** no mesmo padrão dos itens (42px, raio 6px,
+  sem borda); Sair ganha o vermelho `#E05C65` no hover. Recolhido:
+  só o avatar e os ícones das ações, na mesma coluna dos ícones de
+  navegação. Versão e assinatura só aparecem no estado expandido.
+- A PoupaBot flutuante, o botão +, o cálculo (`calc.js`), os dados
+  (`store.js`), o bot (`bot.js`) e o restante do app **não mudaram**.
