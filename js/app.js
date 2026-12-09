@@ -119,6 +119,9 @@
     sino: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     lupa: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
     ajustes: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/>',
+    compartilhar: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
+    camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    digital: '<path d="M12 10a2.5 2.5 0 0 1 2.5 2.5c0 2-.2 3.8-.8 5.5"/><path d="M12 10a2.5 2.5 0 0 0-2.5 2.5c0 2.8-.4 5-1.4 7"/><path d="M6.3 9.2A8.5 8.5 0 0 1 12 6.5a8.5 8.5 0 0 1 5.7 2.7c1 1.3 1.5 3 1.6 5.3"/><path d="M3.9 6.6A12 12 0 0 1 12 3a12 12 0 0 1 8.1 3.6"/>',
   };
   const icone = (nome, tam = 20) =>
     `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
@@ -473,13 +476,18 @@
       <form id="form-mov">
         <div class="form-grade" style="margin-top:1rem">
           <div class="campo"><label>Descrição *</label><input name="descricao" required placeholder="Ex.: Salário, aluguel..."></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias(tipo)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
           ${tipo === "despesa" ? `<div class="campo"><label>Vencimento</label><input name="vencimento" type="date"></div>
           <div class="campo campo-check"><input type="checkbox" name="paga" id="mov-paga"><label for="mov-paga">Já está paga</label></div>` : ""}
           ${camposRecorrencia()}
         </div>
+        ${tipo === "despesa" ? `<div class="escanear-zona">
+          <button class="btn btn-painel" id="mov-escanear" type="button">${icone("camera", 17)} Escanear boleto</button>
+          <div id="mov-escanear-estado" class="escanear-estado" aria-live="polite"></div>
+          <input type="file" id="mov-escanear-foto" accept="image/*" capture="environment" hidden>
+        </div>` : ""}
         <div class="form-acoes">
           <button class="btn btn-verde" type="submit">Salvar ${tipo}</button>
           <button class="btn btn-painel" type="button" id="mov-cancelar">Cancelar</button>
@@ -498,6 +506,8 @@
       const fundo = $(".modal-fundo", modal);
       if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
       ligarToggleRecorrencia($("#form-mov"));
+      const btnEsc = $("#mov-escanear");
+      if (btnEsc) btnEsc.addEventListener("click", () => escanearBoleto($("#form-mov")));
       $("#form-mov").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const liberar = ocuparBotao(ev.target);
@@ -536,6 +546,153 @@
     prepararDialogo(modal);
   }
 
+  // ---------------- Escanear boleto (v26, só celular) ----------------
+  // Lê o código de barras do boleto pela câmera usando a BarcodeDetector
+  // API (Chrome/Android). Do código de 44 dígitos — ou da linha
+  // digitável de 47, convertida — só se aproveita o que o padrão
+  // FEBRABAN define E o dígito verificador (módulo 11) confirma: o
+  // valor, quando o campo de valor não está zerado, e o vencimento,
+  // derivado do fator de vencimento. O formulário continua sendo a
+  // revisão: nada é salvo sem o usuário conferir e tocar em Salvar.
+  // Sem BarcodeDetector (iOS/Safari), o botão abre a câmera para a
+  // foto e o app orienta a digitar — não há OCR nem leitura inventada.
+  function dvModulo11Boleto(codigo44) {
+    let soma = 0, peso = 2;
+    for (let i = codigo44.length - 1; i >= 0; i--) {
+      if (i === 4) continue; // posição do dígito verificador geral
+      soma += Number(codigo44[i]) * peso;
+      peso = peso === 9 ? 2 : peso + 1;
+    }
+    let dv = 11 - (soma % 11);
+    if (dv === 0 || dv === 10 || dv === 11) dv = 1;
+    return dv === Number(codigo44[4]);
+  }
+  function linhaDigitavelParaCodigo(ld) {
+    // 47 -> 44: banco+moeda | DV geral | fator+valor | campo livre (25)
+    return ld.slice(0, 4) + ld[32] + ld.slice(33, 47) +
+      ld.slice(4, 9) + ld.slice(10, 20) + ld.slice(21, 31);
+  }
+  function decodificarBoleto(bruto) {
+    const digitos = String(bruto || "").replace(/\D/g, "");
+    let codigo = null;
+    if (digitos.length === 44) codigo = digitos;
+    else if (digitos.length === 47) codigo = linhaDigitavelParaCodigo(digitos);
+    if (!codigo || !dvModulo11Boleto(codigo)) return null;
+    const valorCent = Number(codigo.slice(9, 19));
+    const fator = Number(codigo.slice(5, 9));
+    let vencimento = null;
+    if (fator > 0) {
+      // Fator de vencimento: ciclo antigo conta de 07/10/1997; o ciclo
+      // novo (boletos emitidos a partir de 22/02/2025) reinicia em 1000
+      // nessa data. Vale a data mais próxima de hoje — e só se estiver
+      // a até ~5 anos de distância; fora disso, não se chuta data.
+      const candAntigo = somarDiasISO("1997-10-07", fator);
+      const candNovo = fator >= 1000 ? somarDiasISO("2025-02-22", fator - 1000) : null;
+      const hojeStr = hojeISO();
+      const dist = (iso) => Math.abs(diffDias(hojeStr, iso));
+      let melhor = candAntigo;
+      if (candNovo && dist(candNovo) < dist(melhor)) melhor = candNovo;
+      if (dist(melhor) <= 1825) vencimento = melhor;
+    }
+    return { banco: codigo.slice(0, 3), valor: valorCent > 0 ? valorCent / 100 : null, vencimento };
+  }
+  function aplicarBoletoNoForm(form, dados) {
+    const aplicados = [];
+    if (!form || !dados) return aplicados;
+    const inpValor = form.querySelector('input[name="valor"]');
+    const inpVenc = form.querySelector('input[name="vencimento"]');
+    const inpDesc = form.querySelector('input[name="descricao"]');
+    if (dados.valor !== null && inpValor) {
+      inpValor.value = dados.valor.toFixed(2);
+      aplicados.push(`valor ${fmt(dados.valor)}`);
+    }
+    if (dados.vencimento && inpVenc) {
+      inpVenc.value = dados.vencimento;
+      aplicados.push(`vencimento ${fmtData(dados.vencimento)}`);
+    }
+    if (inpDesc && !inpDesc.value.trim()) inpDesc.value = "Boleto bancário";
+    return aplicados;
+  }
+  async function escanearBoleto(form) {
+    const estado = $("#mov-escanear-estado");
+    const inpFoto = $("#mov-escanear-foto");
+    const temDetector = "BarcodeDetector" in window;
+    const concluir = (bruto) => {
+      const dados = decodificarBoleto(bruto);
+      if (!dados) {
+        if (estado) estado.innerHTML = `<p class="imp-erro">O código lido não passou na conferência do dígito verificador. Aproxime a câmera do código de barras e tente de novo — ou digite os dados do boleto nos campos acima.</p>`;
+        return;
+      }
+      const aplicados = aplicarBoletoNoForm(form, dados);
+      if (estado) estado.innerHTML = `<p class="escanear-ok">${icone("check", 15)}<span>Código do banco ${esc(dados.banco)} lido${aplicados.length ? `: ${aplicados.join(" e ")} preenchidos` : ""}. <b>Confira os campos antes de salvar</b> — nada foi lançado ainda.</span></p>`;
+      mensagem("Boleto lido. Confira os dados antes de salvar.");
+    };
+    // Caminho 1: câmera ao vivo com BarcodeDetector (Chrome/Android).
+    if (temDetector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      let stream = null, timer = null, video = null;
+      const parar = () => {
+        if (timer) clearInterval(timer);
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        if (video) video.remove();
+      };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        video = document.createElement("video");
+        video.className = "escanear-video";
+        video.setAttribute("playsinline", "");
+        video.muted = true;
+        video.srcObject = stream;
+        if (estado) {
+          estado.innerHTML = "";
+          estado.appendChild(video);
+          const canc = document.createElement("button");
+          canc.className = "btn btn-painel btn-pequeno";
+          canc.type = "button";
+          canc.textContent = "Cancelar leitura";
+          canc.addEventListener("click", () => { parar(); estado.innerHTML = ""; });
+          estado.appendChild(canc);
+        }
+        await video.play();
+        const detector = new window.BarcodeDetector({ formats: ["itf", "code_128"] });
+        let tentativas = 0;
+        timer = setInterval(async () => {
+          tentativas++;
+          try {
+            const achados = await detector.detect(video);
+            const bruto = achados && achados[0] && achados[0].rawValue;
+            if (bruto) { parar(); concluir(bruto); return; }
+          } catch (e) { /* quadro ainda não pronto: tenta no próximo */ }
+          if (tentativas > 100) {
+            parar();
+            if (estado) estado.innerHTML = `<p class="imp-erro">Não consegui ler o código. Confira a iluminação e tente de novo, ou digite os dados do boleto nos campos acima.</p>`;
+          }
+        }, 300);
+        return;
+      } catch (e) {
+        parar(); // sem permissão/câmera ao vivo: cai para a foto
+      }
+    }
+    // Caminho 2: foto pela câmera do aparelho (capture). Com detector,
+    // tenta ler a foto; sem detector (iOS), a foto só serve de
+    // referência e o app orienta a digitar — sem OCR falso.
+    if (inpFoto) {
+      inpFoto.onchange = async () => {
+        const arq = inpFoto.files && inpFoto.files[0];
+        inpFoto.value = ""; // permite fotografar de novo
+        if (!arq) return;
+        if (temDetector && window.createImageBitmap) {
+          try {
+            const bmp = await window.createImageBitmap(arq);
+            const achados = await new window.BarcodeDetector({ formats: ["itf", "code_128"] }).detect(bmp);
+            if (achados && achados[0] && achados[0].rawValue) { concluir(achados[0].rawValue); return; }
+          } catch (e) { /* segue para a orientação manual */ }
+        }
+        if (estado) estado.innerHTML = `<p class="escanear-ok">${icone("camera", 15)}<span>Foto capturada. Neste aparelho, a leitura automática do código de barras não está disponível — confira os dados no boleto e <b>digite o valor e o vencimento</b> nos campos acima.</span></p>`;
+      };
+      inpFoto.click();
+    }
+  }
+
   const nomeCategoria = (id) => {
     const c = (S.dados?.categorias || []).find((x) => x.id === id);
     return c ? c.nome : "Sem categoria";
@@ -545,6 +702,110 @@
       .filter((c) => c.tipo === tipo || c.tipo === "ambos")
       .map((c) => `<option value="${c.id}" ${c.id === selecionada ? "selected" : ""}>${esc(c.nome)}</option>`)
       .join("");
+
+  // ---------------- Saldo fixo no topo (v26, só celular) ----------------
+  // A barrinha #saldo-fixo (index.html) aparece ao rolar em telas de até
+  // 760px: saldo atual (via fmt — some mascarado no modo privacidade) e
+  // o mesmo olho do Dashboard. No desktop ela nunca aparece (CSS).
+  function atualizarSaldoFixo() {
+    const valor = $("#sf-valor");
+    if (!valor) return;
+    valor.textContent = S.dados ? fmt(C.saldoAtual(S.dados)) : "";
+    const olho = $("#sf-olho");
+    if (olho) {
+      olho.innerHTML = icone(privacidadeValores ? "olho-fechado" : "olho", 19);
+      olho.setAttribute("aria-label", privacidadeValores ? "Mostrar valores" : "Ocultar valores");
+      olho.title = privacidadeValores ? "Mostrar valores" : "Ocultar valores";
+    }
+  }
+  function ligarSaldoFixo() {
+    const barra = $("#saldo-fixo");
+    if (!barra) return;
+    const olho = $("#sf-olho");
+    if (olho) olho.addEventListener("click", () => {
+      privacidadeValores = !privacidadeValores;
+      try { localStorage.setItem("poupai_privacidade_v1", privacidadeValores ? "1" : "0"); } catch (e) { /* ok */ }
+      navegar(paginaAtual); // re-renderiza a página (e a barra, via navegar)
+    });
+    const aoRolar = () => {
+      const appEl = $("#app");
+      const mobile = window.matchMedia && window.matchMedia("(max-width: 760px)").matches;
+      const mostrar = !!(appEl && !appEl.hidden && mobile && window.scrollY > 170);
+      barra.classList.toggle("visivel", mostrar);
+      barra.setAttribute("aria-hidden", mostrar ? "false" : "true");
+      if (olho) olho.tabIndex = mostrar ? 0 : -1;
+    };
+    window.addEventListener("scroll", aoRolar, { passive: true });
+    window.addEventListener("resize", aoRolar);
+    aoRolar();
+  }
+
+  // ---------------- Compartilhar resumo (v26) ----------------
+  // Resumo REAL do período em texto puro (navigator.share; sem ele,
+  // WhatsApp via wa.me). Com o modo privacidade ativo, NÃO compartilha:
+  // avisa e para — número nenhum sai mascarado nem pela metade.
+  function compartilharResumo(titulo, rec, des, resultado, saldo) {
+    if (privacidadeValores) {
+      mensagem("Os valores estão ocultos pelo modo privacidade. Toque no olho para mostrá-los antes de compartilhar o resumo.", "erro");
+      return;
+    }
+    const texto = `${titulo}\nReceitas: ${fmt(rec)}\nDespesas: ${fmt(des)}\nResultado: ${fmt(resultado)}\nSaldo atual: ${fmt(saldo)}`;
+    if (navigator.share) {
+      navigator.share({ title: "Poupaí — Resumo", text: texto })
+        .catch(() => { /* compartilhamento cancelado pelo usuário */ });
+      return;
+    }
+    window.open("https://wa.me/?text=" + encodeURIComponent(texto), "_blank", "noopener");
+  }
+
+  // ---------------- Deslizar para agir (v26, só toque ≤760px) ----------------
+  // Nas listas de movimentações (.mov2-item de Receitas/Despesas e as
+  // linhas da tabela do Dashboard), deslizar para a esquerda revela as
+  // ações REAIS do item (as mesmas dos botões de sempre); deslizar de
+  // volta ou tocar fora fecha. O gesto é passivo: nunca impede a
+  // rolagem vertical nem o clique normal — só marca a intenção
+  // horizontal e, quando ela vira deslize, suprime o clique que o
+  // navegador dispararia ao soltar o dedo sobre a linha do Dashboard.
+  let suprimirCliqueSwipe = 0, suprimirCliqueItem = null;
+  function fecharSwipes(exceto) {
+    $$(".sw-aberto").forEach((el) => { if (el !== exceto) el.classList.remove("sw-aberto"); });
+  }
+  function ligarSwipeListas() {
+    let toque = null;
+    const ativo = () =>
+      window.matchMedia && window.matchMedia("(max-width: 760px)").matches &&
+      ("ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0);
+    document.addEventListener("touchstart", (ev) => {
+      const item = ativo() ? ev.target.closest(".mov2-item, tr[data-mov-ir]") : null;
+      const t = ev.changedTouches && ev.changedTouches[0];
+      toque = item && t ? { item, x: t.clientX, y: t.clientY, deslizou: false } : null;
+      if (item) fecharSwipes(item);
+    }, { passive: true });
+    document.addEventListener("touchmove", (ev) => {
+      if (!toque) return;
+      const t = ev.changedTouches && ev.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - toque.x, dy = t.clientY - toque.y;
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) toque.deslizou = true;
+      if (!toque.deslizou) return;
+      if (dx <= -36) toque.item.classList.add("sw-aberto");
+      else if (dx >= 36) toque.item.classList.remove("sw-aberto");
+    }, { passive: true });
+    document.addEventListener("touchend", () => {
+      if (toque && toque.deslizou) {
+        // Só o clique gerado por ESTE deslize, neste item, é suprimido.
+        suprimirCliqueSwipe = Date.now() + 400;
+        suprimirCliqueItem = toque.item;
+      }
+      toque = null;
+    }, { passive: true });
+    document.addEventListener("click", (ev) => {
+      const aberto = ev.target.closest(".sw-aberto");
+      if (!aberto) { fecharSwipes(null); return; }
+      // Toque no corpo do item aberto (fora das ações) fecha o painel.
+      if (!ev.target.closest(".mov2-acoes, .mov-swipe-acoes")) aberto.classList.remove("sw-aberto");
+    });
+  }
 
   // ---------------- Navegação ----------------
   const PAGINAS = [
@@ -867,6 +1128,7 @@
         { duration: 160, easing: "ease-out" });
     }
     if (abrirBotDepois) abrirBot();
+    atualizarSaldoFixo(); // v26: a barrinha mobile acompanha o saldo da página
   }
 
   // ---------------- Tela de autenticação (modo Supabase) ----------------
@@ -1034,6 +1296,7 @@
   let dashCtx = null; // contexto do render atual (baldes + movimentações)
 
   const MODULOS_DASH = [
+    ["hoje", "Resumo do dia — Hoje (só aparece no celular)"],
     ["evolucao", "Evolução financeira"],
     ["categorias", "Despesas por categoria"],
     ["saude", "Saúde financeira"],
@@ -1344,6 +1607,27 @@
       : (partesNome[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
 
     // ---------- Módulos ----------
+    // Resumo do dia (v26): cartão compacto SÓ do celular (o CSS o
+    // esconde acima de 760px) com o que entrou e saiu HOJE e o próximo
+    // vencimento — tudo dos dados reais via calc, nada estimado.
+    const modHoje = () => {
+      const entHoje = C.totalReceitas(d.receitas, hojeStr, hojeStr);
+      const saiHoje = C.totalDespesas(d.despesas, hojeStr, hojeStr);
+      const aVencer = C.contasAVencer(d, 30, hoje);
+      const prox = aVencer.find((x) => x.vencimento >= hojeStr);
+      const vencidas = aVencer.filter((x) => x.vencimento < hojeStr);
+      return `<section class="painel" id="dash-mod-hoje">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("calendario", 18)} Hoje <span class="sub">(${fmtData(hojeStr)})</span></h3></div>
+      <div class="hoje-grade">
+        <div class="hoje-item"><div class="rotulo">Entrou hoje</div><div class="valor positivo">${fmt(entHoje)}</div></div>
+        <div class="hoje-item"><div class="rotulo">Saiu hoje</div><div class="valor negativo">${fmt(saiHoje)}</div></div>
+      </div>
+      ${vencidas.length ? `<p class="hoje-linha"><span class="negativo"><b>${vencidas.length} despesa${vencidas.length > 1 ? "s" : ""} vencida${vencidas.length > 1 ? "s" : ""}</b></span> esperando pagamento — veja em Despesas.</p>` : ""}
+      ${prox ? `<p class="hoje-linha">Próximo vencimento: <b>${esc(prox.descricao)}</b> — ${fmt(prox.valor)} em ${fmtData(prox.vencimento)}.</p>`
+        : '<p class="hoje-linha">Nenhum vencimento nos próximos 30 dias.</p>'}
+    </section>`;
+    };
+
     const modEvolucao = () => `
     <section class="painel">
       <div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Evolução financeira <span class="sub">(por ${granularidade}, em ${esc(per.rotulo)})</span></h3>
@@ -1466,6 +1750,7 @@
         <div class="extrato-item"><div class="rotulo">Limite disponível</div><div class="valor positivo">${fmt(dispTotal)}</div>
           <div class="extra">não entra no saldo — é crédito</div></div>
       </div>
+      <div class="dash-carrossel">
       ${cartoesResumo.map((x) => `
         <div class="meta-resumo">
           <div class="meta-topo"><b>${esc(x.cartao.nome)}</b>
@@ -1473,6 +1758,7 @@
           <div class="progresso"><div style="width:${x.pct}%"></div></div>
           <div class="mov-txt"><span>usado ${fmt(x.usado)} de ${fmt(x.cartao.limite_total)} (${fmtPct(x.pct)}) · disponível ${fmt(x.disp)}</span></div>
         </div>`).join("")}
+      </div>
     </section>`;
     };
 
@@ -1508,14 +1794,14 @@
     <section class="painel">
       <div class="painel-cab"><h3 class="painel-tit">${icone("metas", 18)} Metas financeiras</h3>
         ${metasProg.length ? '<button class="btn-link" type="button" data-nav="metas">Ver todas →</button>' : ""}</div>
-      ${metasProg.length ? metasProg.map((p) => `
+      ${metasProg.length ? `<div class="dash-carrossel">${metasProg.map((p) => `
         <div class="meta-item">
           <div class="meta-linha">
             <span style="display:flex;align-items:center;gap:.6rem;min-width:0"><span class="mov-ic">${icone("metas", 17)}</span><b>${esc(p.meta.nome)}</b></span>
             <span class="meta-pct">${fmtPct(p.percentual)}</span></div>
           <div class="progresso"><div style="width:${p.percentual}%"></div></div>
           <div class="mov-txt"><span>${fmt(p.acumulado)} de ${fmt(p.objetivo)}${p.restante > 0 ? ` · faltam ${fmt(p.restante)}` : " · concluída"}</span></div>
-        </div>`).join("")
+        </div>`).join("")}</div>`
       : '<div class="vazio">Nenhuma meta criada ainda. Uma meta transforma a sobra do mês em objetivo com valor e acompanhamento.<br><button class="btn btn-painel btn-pequeno" type="button" data-nav="metas">Criar a primeira meta</button></div>'}
     </section>`;
 
@@ -1589,6 +1875,7 @@
       </div>
       <div class="dash-acoes-rapidas">
         <button class="btn btn-contorno" id="dash-personalizar" type="button">${icone("ajustes", 16)} Personalizar dashboard</button>
+        <button class="btn btn-contorno btn-compartilhar" id="dash-compartilhar" type="button">${icone("compartilhar", 16)} Compartilhar</button>
         <button class="btn btn-painel" id="dash-nova-despesa" type="button">Nova despesa</button>
         <button class="btn btn-verde" id="dash-nova-receita" type="button">Nova receita</button>
       </div>
@@ -1623,6 +1910,7 @@
     </section>
 
     <div class="dash-grid">
+      ${vis.hoje ? moduloSeguro(12, modHoje) : ""}
       ${vis.evolucao ? moduloSeguro(vis.categorias ? 8 : 12, modEvolucao) : ""}
       ${vis.categorias ? moduloSeguro(vis.evolucao ? 4 : 12, modCategorias) : ""}
       ${vis.saude ? moduloSeguro(12, modSaude) : ""}
@@ -1654,6 +1942,9 @@
     $("#dash-nova-receita").addEventListener("click", () => abrirNovaMovimentacao("receita"));
     $("#dash-nova-despesa").addEventListener("click", () => abrirNovaMovimentacao("despesa"));
     $("#dash-personalizar").addEventListener("click", abrirPersonalizarDash);
+    const btnCompDash = $("#dash-compartilhar");
+    if (btnCompDash) btnCompDash.addEventListener("click", () =>
+      compartilharResumo(`Poupaí — Resumo de ${per.rotulo}`, rec, des, resultado, saldo));
 
     const btnPriv = $("#dash-privacidade");
     if (btnPriv) btnPriv.addEventListener("click", () => {
@@ -1764,17 +2055,47 @@
       : `<div class="tabela-wrap"><table class="mov-tabela"><thead><tr>
           <th>Data</th><th>Descrição</th><th class="col-cat">Categoria</th><th>Situação</th><th class="num">Valor</th></tr></thead>
         <tbody>${visiveis.map((m) => `
-          <tr data-mov-ir="${m.tipo === "receita" ? "receitas" : "despesas"}" title="Abrir em ${m.tipo === "receita" ? "Receitas" : "Despesas"}">
+          <tr data-mov-ir="${m.tipo === "receita" ? "receitas" : "despesas"}" data-mov-id="${m.id}" data-mov-tipo="${m.tipo}" title="Abrir em ${m.tipo === "receita" ? "Receitas" : "Despesas"}">
             <td>${fmtData(m.data)}</td>
             <td>${esc(m.descricao)}</td>
             <td class="col-cat">${esc(nomeCategoria(m.categoria_id))}</td>
             <td>${situacao(m)}</td>
-            <td class="num ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}</td>
+            <td class="num ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}<span class="mov-swipe-acoes"><button type="button" class="btn btn-painel btn-pequeno" data-swipe-editar="${m.id}">${icone("lapis", 15)} Editar</button><button type="button" class="btn btn-painel btn-pequeno" data-swipe-excluir="${m.id}">${icone("lixeira", 15)} Excluir</button></span></td>
           </tr>`).join("")}</tbody></table></div>
         <div class="fin-comp" style="margin-top:.6rem">Mostrando ${visiveis.length} de ${filtradas.length} movimentações do período.
           ${filtradas.length > visiveis.length ? '<button class="btn-link" id="dash-movs-mais" type="button">Mostrar mais</button>' : ""}</div>`;
     $$("[data-mov-ir]", corpo).forEach((tr) =>
-      tr.addEventListener("click", () => navegar(tr.dataset.movIr)));
+      tr.addEventListener("click", () => {
+        if (tr === suprimirCliqueItem && Date.now() < suprimirCliqueSwipe) return; // o toque foi um deslize, não um toque
+        if (tr.classList.contains("sw-aberto")) { tr.classList.remove("sw-aberto"); return; }
+        navegar(tr.dataset.movIr);
+      }));
+    // Ações do deslize (v26): os MESMOS fluxos das páginas de origem —
+    // Editar abre a página já em edição; Excluir pede a mesma
+    // confirmação e usa a mesma remoção (S.remove).
+    $$("[data-swipe-editar]", corpo).forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const m = dashCtx.movsPeriodo.find((x) => String(x.id) === b.dataset.swipeEditar);
+      if (!m) return;
+      if (m.tipo === "receita") { receitaEditando = m.id; navegar("receitas"); }
+      else { despesaEditando = m.id; navegar("despesas"); }
+    }));
+    $$("[data-swipe-excluir]", corpo).forEach((b) => b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const m = dashCtx.movsPeriodo.find((x) => String(x.id) === b.dataset.swipeExcluir);
+      if (!m) return;
+      const ehReceita = m.tipo === "receita";
+      const rotulo = ehReceita ? "Excluir receita" : "Excluir despesa";
+      const textoConf = ehReceita
+        ? "A receita some do histórico e deixa de contar nos totais. Essa ação não pode ser desfeita."
+        : "A despesa some do histórico e deixa de contar nos totais. Essa ação não pode ser desfeita.";
+      if (!(await confirmarAcao(rotulo, textoConf, rotulo))) return;
+      try {
+        await S.remove(ehReceita ? "receitas" : "despesas", m.id);
+        mensagem(ehReceita ? "Receita excluída." : "Despesa excluída.");
+        renderDashboard();
+      } catch (e) { tratarErro(e); }
+    }));
     const mais = $("#dash-movs-mais", corpo);
     if (mais) mais.addEventListener("click", () => { dashMovLimite += 8; atualizarMovsDash(); });
   }
@@ -1862,7 +2183,7 @@
       <form id="form-receita">
         <div class="form-grade">
           <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Salário mensal"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ""}"></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("receita", ed?.categoria_id)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
           <div class="campo"><label>Periodicidade (se recorrente)</label>
@@ -1990,7 +2311,7 @@
       <form id="form-despesa">
         <div class="form-grade">
           <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Aluguel"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ""}"></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa", ed?.categoria_id)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
           <div class="campo"><label>Vencimento</label><input name="vencimento" type="date" value="${ed?.vencimento || ""}"></div>
@@ -2171,7 +2492,7 @@
       <form id="form-extra">
         <div class="form-grade">
           <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}" placeholder="Ex.: Bico de garçom (opcional)"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required value="${ed?.valor ?? ultimoValor}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ultimoValor}"></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
         </div>
         <div class="form-acoes">
@@ -2258,7 +2579,7 @@
         <div class="form-grade">
           <div class="campo"><label>Nome do cartão *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Nubank principal"></div>
           <div class="campo"><label>Bandeira</label><input name="bandeira" value="${esc(ed?.bandeira || "")}" placeholder="Ex.: Mastercard"></div>
-          <div class="campo"><label>Limite total (R$) *</label><input name="limite_total" type="number" step="0.01" min="0.01" required value="${ed?.limite_total ?? ""}"></div>
+          <div class="campo"><label>Limite total (R$) *</label><input name="limite_total" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.limite_total ?? ""}"></div>
           <div class="campo"><label>Dia do fechamento (1–28) *</label><input name="dia_fechamento" type="number" min="1" max="28" required value="${ed?.dia_fechamento ?? ""}"></div>
           <div class="campo"><label>Dia do vencimento (1–28) *</label><input name="dia_vencimento" type="number" min="1" max="28" required value="${ed?.dia_vencimento ?? ""}"></div>
         </div>
@@ -2295,7 +2616,7 @@
         <form class="form-compra" data-cartao="${cartao.id}">
           <div class="form-grade">
             <div class="campo"><label>Descrição da compra *</label><input name="descricao" required placeholder="Ex.: Notebook"></div>
-            <div class="campo"><label>Valor total (R$) *</label><input name="valor_total" type="number" step="0.01" min="0.01" required></div>
+            <div class="campo"><label>Valor total (R$) *</label><input name="valor_total" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
             <div class="campo"><label>Data da compra *</label><input name="data_compra" type="date" required value="${hojeISO()}"></div>
             <div class="campo"><label>Parcelas</label><input name="parcelas_total" type="number" min="1" value="1" required></div>
             <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa")}</select></div>
@@ -3377,7 +3698,7 @@
             <td><input type="date" class="imp-data" value="${it.data}" aria-label="Data da compra"></td>
             <td><input type="text" class="imp-desc" value="${esc(it.descricao)}" aria-label="Descrição">${it.duplicada ? '<span class="tag-duplicada">possível duplicada</span>' : ""}</td>
             <td><select class="imp-cat" aria-label="Categoria"><option value="">Sem categoria</option>${opcoesCategorias("despesa", it.categoria_id || "")}</select></td>
-            <td class="num"><input type="number" class="imp-valor" step="0.01" min="0.01" value="${it.valor}" aria-label="Valor"></td>
+            <td class="num"><input type="number" class="imp-valor" step="0.01" min="0.01" inputmode="decimal" value="${it.valor}" aria-label="Valor"></td>
           </tr>`).join("")}</tbody>
       </table></div>
       <div class="imp-rodape">
@@ -3492,7 +3813,7 @@
       <form id="form-meta">
         <div class="form-grade">
           <div class="campo"><label>Nome da meta *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Viagem ao Rio"></div>
-          <div class="campo"><label>Valor objetivo (R$) *</label><input name="valor_objetivo" type="number" step="0.01" min="0.01" required value="${ed?.valor_objetivo ?? ""}"></div>
+          <div class="campo"><label>Valor objetivo (R$) *</label><input name="valor_objetivo" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor_objetivo ?? ""}"></div>
           <div class="campo"><label>Data objetivo</label><input name="data_objetivo" type="date" value="${ed?.data_objetivo || ""}"></div>
           <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}"></div>
         </div>
@@ -3524,7 +3845,7 @@
 
         <form class="form-deposito" data-meta="${m.id}">
           <div class="form-grade">
-            <div class="campo"><label>Valor do depósito (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" required></div>
+            <div class="campo"><label>Valor do depósito (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
             <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
             <div class="campo"><label>Observação</label><input name="observacao" placeholder="Ex.: salário do mês"></div>
           </div>
@@ -3676,6 +3997,9 @@
     </section>
     <h2 class="pagina-titulo no-print">Relatórios</h2>
     <p class="pagina-sub no-print">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
+    <div class="no-print" style="margin-bottom:var(--esp-secao)">
+      <button class="btn btn-contorno btn-compartilhar" id="rel-compartilhar" type="button">${icone("compartilhar", 16)} Compartilhar resumo do mês</button>
+    </div>
 
     <div class="extrato rel-tela" role="group" aria-label="Resumo do mês e do ano">
       <div class="extrato-item"><div class="rotulo">Receitas do mês</div><div class="valor positivo">${fmt(mes.receitas)}</div><div class="extra">${nomeMes(mes.ano, mes.mes)}</div></div>
@@ -3759,6 +4083,10 @@
     </section>`;
 
     $("#btn-imprimir").addEventListener("click", () => window.print());
+    const btnCompRel = $("#rel-compartilhar");
+    if (btnCompRel) btnCompRel.addEventListener("click", () =>
+      compartilharResumo(`Poupaí — Resumo de ${nomeMes(mes.ano, mes.mes)}`,
+        mes.receitas, mes.despesas, mes.resultado, C.saldoAtual(d)));
     $("#exp-mov").addEventListener("click", () => {
       const linhas = [["Tipo", "Data", "Descrição", "Categoria", "Valor (R$)"]];
       d.receitas.forEach((r) => linhas.push(["Receita", fmtData(r.data), r.descricao, nomeCategoria(r.categoria_id), numBR(r.valor)]));
@@ -4234,6 +4562,154 @@
   }
 
   // ---------------- Configurações ----------------
+  // ---------------- Bloqueio por biometria (v26, trava LOCAL) ----------------
+  // WebAuthn com o autenticador de plataforma (digital/rosto do
+  // aparelho) como TRAVA DE APARELHO sobre a sessão já aberta. NÃO é
+  // um método de login: não substitui a senha da conta (Supabase), não
+  // envia nada a servidor nenhum e a digital nunca sai do aparelho —
+  // o navegador só confirma que o dono do aparelho aprovou. A
+  // preferência e o id da credencial ficam neste navegador
+  // (localStorage). Nunca trava o usuário fora da conta: a saída é
+  // "Sair da conta" (modo Supabase) ou desativar o bloqueio (modo
+  // local). Sem suporte no aparelho/navegador, a opção nem aparece.
+  const CHAVE_BIO = "poupai_biometria_v1";
+  function bioSalva() {
+    try { return JSON.parse(localStorage.getItem(CHAVE_BIO) || "null"); } catch (e) { return null; }
+  }
+  function bioSuportada() {
+    return !!(window.PublicKeyCredential && navigator.credentials &&
+      typeof navigator.credentials.create === "function" &&
+      typeof navigator.credentials.get === "function");
+  }
+  const bioB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const bioBytes = (txt) => {
+    const limpo = String(txt).replace(/-/g, "+").replace(/_/g, "/");
+    const pad = limpo.length % 4 ? "=".repeat(4 - (limpo.length % 4)) : "";
+    return Uint8Array.from(atob(limpo + pad), (c) => c.charCodeAt(0));
+  };
+  const bioDesafio = () => window.crypto.getRandomValues(new Uint8Array(32));
+
+  function ligarBiometriaConfig() {
+    const secao = $("#cfg-biometria"), corpo = $("#cfg-biometria-corpo");
+    if (!secao || !corpo || !bioSuportada()) return;
+    const desenhar = () => {
+      const salva = bioSalva();
+      const ativaDestaConta = !!(salva && salva.credId &&
+        (salva.email || "") === (S.profile?.email || ""));
+      corpo.innerHTML = ativaDestaConta ? `
+        <p style="color:var(--suave);margin-bottom:1rem">O bloqueio por digital/rosto está <b>ativo neste aparelho</b>: ao abrir o Poupaí (ou voltar depois de 5 minutos fora), o aparelho pede a sua digital ou o rosto antes de mostrar a tela. É uma trava deste aparelho sobre a sessão já aberta — <b>não substitui a senha da sua conta</b> e a sua digital nunca sai do aparelho.</p>
+        <button class="btn btn-painel" id="bio-desativar" type="button">Desativar bloqueio neste aparelho</button>`
+      : `
+        <p style="color:var(--suave);margin-bottom:1rem">Trave o Poupaí neste aparelho com a digital ou o rosto: ao abrir o app (ou voltar depois de 5 minutos fora), o aparelho pede a confirmação antes de mostrar seus dados. É uma trava local sobre a sessão já aberta — <b>não substitui a senha da sua conta</b>, nada é enviado a servidor nenhum e a sua digital nunca sai do aparelho.</p>
+        <button class="btn btn-verde" id="bio-ativar" type="button">${icone("digital", 17)} Ativar bloqueio com digital/rosto</button>`;
+      const ativar = $("#bio-ativar");
+      if (ativar) ativar.addEventListener("click", async () => {
+        try {
+          const cred = await navigator.credentials.create({ publicKey: {
+            challenge: bioDesafio(),
+            rp: { name: "Poupaí" },
+            user: {
+              id: new TextEncoder().encode((S.profile?.email || "poupai").slice(0, 60)),
+              name: S.profile?.email || "poupai",
+              displayName: S.profile?.nome || "Poupaí",
+            },
+            pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+            authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
+            timeout: 60000,
+          } });
+          if (!cred || !cred.rawId) throw new Error("sem credencial");
+          try {
+            localStorage.setItem(CHAVE_BIO, JSON.stringify({
+              credId: bioB64(cred.rawId), email: S.profile?.email || "",
+            }));
+          } catch (e) { /* sem armazenamento: o bloqueio não liga */ return; }
+          mensagem("Bloqueio por biometria ativado neste aparelho.");
+          desenhar();
+        } catch (e) {
+          mensagem("Não foi possível ativar o bloqueio. O aparelho pode ter recusado ou cancelado o cadastro da digital/rosto.", "erro");
+        }
+      });
+      const desativar = $("#bio-desativar");
+      if (desativar) desativar.addEventListener("click", async () => {
+        if (!(await confirmarAcao("Desativar o bloqueio", "O Poupaí volta a abrir direto neste aparelho, sem pedir digital/rosto. A senha da sua conta continua valendo normalmente.", "Desativar bloqueio"))) return;
+        try { localStorage.removeItem(CHAVE_BIO); } catch (e) { /* ok */ }
+        mensagem("Bloqueio por biometria desativado neste aparelho.");
+        desenhar();
+      });
+    };
+    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
+      window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((okDisp) => { if (okDisp) { secao.hidden = false; desenhar(); } })
+        .catch(() => { /* sem autenticador de plataforma: a opção não aparece */ });
+    } else {
+      secao.hidden = false;
+      desenhar();
+    }
+  }
+
+  let travaBioAtiva = false, bioOcultoEm = 0;
+  function mostrarTravaBiometria() {
+    if (travaBioAtiva || !bioSuportada()) return;
+    const salva = bioSalva();
+    if (!salva || !salva.credId) return;
+    // Credencial de OUTRA conta neste aparelho: não trava esta sessão.
+    if ((salva.email || "") !== (S.profile?.email || "")) return;
+    travaBioAtiva = true;
+    const div = document.createElement("div");
+    div.className = "trava-app";
+    div.id = "trava-app";
+    div.setAttribute("role", "alertdialog");
+    div.setAttribute("aria-label", "Poupaí bloqueado neste aparelho");
+    div.innerHTML = `<img class="logo-img grande" src="assets/logo-icon.png" alt="" width="52" height="52">
+      <p style="font-size:1.05rem"><b>Poupaí bloqueado neste aparelho</b></p>
+      <p class="trava-txt">Confirme com a digital ou o rosto do aparelho para continuar. É só a trava local deste aparelho — a sua conta continua protegida pela senha de sempre.</p>
+      <button class="btn btn-verde" id="trava-tentar" type="button">${icone("digital", 17)} Usar digital/rosto</button>
+      ${S.modo === "supabase"
+        ? '<button class="btn btn-painel" id="trava-sair" type="button">Sair da conta</button>'
+        : '<button class="btn btn-painel" id="trava-desativar" type="button">Desativar o bloqueio e entrar</button>'}
+      <p class="trava-erro" id="trava-erro" hidden>Não deu para confirmar agora. Tente de novo ou use a saída acima — você nunca fica preso fora da conta.</p>`;
+    document.body.appendChild(div);
+    const tentar = async () => {
+      const erro = $("#trava-erro");
+      if (erro) erro.hidden = true;
+      try {
+        const resp = await navigator.credentials.get({ publicKey: {
+          challenge: bioDesafio(),
+          allowCredentials: [{ type: "public-key", id: bioBytes(salva.credId) }],
+          userVerification: "required",
+          timeout: 60000,
+        } });
+        if (!resp) throw new Error("sem resposta");
+        travaBioAtiva = false;
+        div.remove();
+      } catch (e) {
+        const erro2 = $("#trava-erro");
+        if (erro2) erro2.hidden = false;
+      }
+    };
+    $("#trava-tentar").addEventListener("click", tentar);
+    const sair = $("#trava-sair");
+    if (sair) sair.addEventListener("click", async () => {
+      try { await S.signOut(); } catch (e) { /* ok */ }
+      location.reload();
+    });
+    const des = $("#trava-desativar");
+    if (des) des.addEventListener("click", () => {
+      try { localStorage.removeItem(CHAVE_BIO); } catch (e) { /* ok */ }
+      travaBioAtiva = false;
+      div.remove();
+    });
+    tentar();
+  }
+  function ligarTravaBiometria() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { bioOcultoEm = Date.now(); return; }
+      if (bioOcultoEm && Date.now() - bioOcultoEm > 5 * 60 * 1000) mostrarTravaBiometria();
+      bioOcultoEm = 0;
+    });
+  }
+
   function renderConfig() {
     const planoAtual = S.profile?.plano || "essencial";
     const partesCfg = (S.profile?.nome || "").trim().split(/\s+/).filter(Boolean);
@@ -4281,6 +4757,10 @@
            <p class="texto-nota" style="margin-top:.7rem">O painel de instalação mostra o passo a passo certo para o seu aparelho e navegador — inclusive quando você está navegando dentro de outro aplicativo, como o WhatsApp.</p>`}
     </section>
 
+    <section class="painel" id="cfg-biometria" hidden><h3>Segurança neste aparelho</h3>
+      <div id="cfg-biometria-corpo"></div>
+    </section>
+
     <section class="painel"><h3>Meus dados</h3>
       <p style="color:var(--suave);margin-bottom:1rem">Baixe uma cópia dos seus dados quando quiser: backup completo em JSON (para guardar ou migrar) ou as movimentações em CSV (abre no Excel). Os arquivos são gerados aqui no seu navegador e contêm só os seus lançamentos — nunca senhas, tokens ou sessão.</p>
       <div style="display:flex;gap:.6rem;flex-wrap:wrap">
@@ -4310,6 +4790,7 @@
     }));
     const btnAbrirInstalacao = $("#btn-abrir-instalacao");
     if (btnAbrirInstalacao) btnAbrirInstalacao.addEventListener("click", abrirInstalacao);
+    ligarBiometriaConfig();
     $("#btn-backup").addEventListener("click", () => {
       const d = S.dados;
       const backup = {
@@ -4409,6 +4890,20 @@
     if (acaoFlut) acaoFlut.hidden = false;
     renderHistoricoBot();
     navegar("dashboard");
+    // Atalhos do ícone instalado (v26 — "shortcuts" do manifest): o
+    // aparelho abre o app com ?acao=receita ou ?acao=despesa; cai
+    // direto no formulário correspondente e limpa o parâmetro do
+    // endereço para não reabrir o modal a cada atualização.
+    try {
+      const acao = new URLSearchParams(window.location.search).get("acao");
+      if (acao) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+        if (acao === "receita" || acao === "despesa") abrirNovaMovimentacao(acao);
+      }
+    } catch (e) { /* endereço sem parâmetro utilizável */ }
+    // Trava local por biometria (v26): se estiver ativa neste
+    // aparelho para esta conta, pede a digital/rosto já na abertura.
+    mostrarTravaBiometria();
   }
 
   async function iniciar() {
@@ -4439,6 +4934,13 @@
     // de fixar do cabeçalho mantém o menu expandido com a preferência
     // salva (ver ligarMenuLateral).
     ligarMenuLateral();
+    // Pacote mobile v26: saldo fixo ao rolar, deslizar-para-agir nas
+    // listas e a trava por biometria (relock após 5 min fora do app).
+    // Todos se auto-limitam (media query/toque/WebAuthn) — no desktop
+    // nada muda.
+    ligarSaldoFixo();
+    ligarSwipeListas();
+    ligarTravaBiometria();
     // Ação rápida (+): abre o menu; as opções abrem o modal de Nova
     // movimentação já no tipo escolhido; clique fora fecha.
     const fabBtn = $("#acao-fab");
