@@ -1181,7 +1181,8 @@ tbody tr:hover td{background:var(--superficie-2)}
      Relatórios, a faixa e a grade de categorias DA TELA também ficam
      fora — o papel usa o sumário executivo e as tabelas ranqueadas. */
   .sidebar,.barra-inferior,.topbar-mobile,.toasts,.bot-flut,.acao-flut,#mais,#modal,
-  #banner-local,#auth,.btn,.btn-icone,.no-print,.rel-tela,.rel-grade-cat{display:none !important}
+  #banner-local,#auth,.btn,.btn-icone,.no-print,.rel-tela,.rel-grade-cat,
+  .saldo-fixo,.trava-app{display:none !important}
   .print-only{display:block !important}
 
   /* Documento, não tela: largura total da folha, sem respiro de app
@@ -1412,4 +1413,140 @@ tbody tr:hover td{background:var(--superficie-2)}
   .fatura-mes-abrir{flex-wrap:wrap}
   .fatura-mes-total{margin-left:3.15rem}
   .fatura-mes-chev{margin-left:auto}
+}
+
+/* ==========================================================================
+   Pacote mobile v26 — recursos que só existem no celular.
+   TODAS as regras visuais novas vivem dentro de @media(max-width:760px)
+   (ou atrás de classes que o CSS de desktop mantém ocultas): o desktop
+   não muda um pixel. Detecção = largura + toque + WebAuthn, como o app
+   já fazia para a barra inferior e a sidebar. Tokens v25, animações de
+   180ms e safe-area respeitada nos elementos fixos.
+   ========================================================================== */
+
+/* ---------- Saldo fixo no topo (só celular) ---------- */
+/* Fora do media query a barrinha NÃO existe visualmente: display:none.
+   Dentro dele, ela é fixa logo abaixo da topbar mobile (53px), entra
+   por deslize quando o app.js marca .visivel (rolagem > 170px) e some
+   no topo. z-index 29: abaixo da topbar (30), dos modais e do bot. */
+.saldo-fixo{display:none}
+@media(max-width:760px){
+  .saldo-fixo{display:flex;align-items:center;gap:.6rem;position:fixed;
+    left:0;right:0;top:53px;z-index:29;
+    background:var(--superficie);border-bottom:1px solid var(--borda);
+    box-shadow:var(--sombra);padding:.45rem .95rem;
+    transform:translateY(-112%);transition:transform .18s ease}
+  .saldo-fixo.visivel{transform:none}
+  .sf-rotulo{color:var(--suave);font-size:.72rem;font-weight:600;
+    text-transform:uppercase;letter-spacing:.06em;flex:0 0 auto}
+  .sf-valor{flex:1;min-width:0;font-weight:700;font-size:1.02rem;
+    font-variant-numeric:tabular-nums;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .sf-olho{display:inline-flex;align-items:center;justify-content:center;
+    min-width:40px;min-height:40px;flex:0 0 auto;background:none;border:none;
+    border-radius:9px;color:var(--suave);padding:.4rem;cursor:pointer}
+  .sf-olho:hover{color:var(--texto);background:var(--superficie-2)}
+}
+
+/* ---------- Resumo do dia "Hoje" (só celular) ---------- */
+/* O módulo entra na grade do Dashboard como os demais (e na
+   personalização), mas só é EXIBIDO até 760px — no desktop ele não
+   ocupa espaço nenhum. */
+#dash-mod-hoje{display:none}
+@media(max-width:760px){
+  #dash-mod-hoje{display:block}
+  .hoje-grade{display:grid;grid-template-columns:1fr 1fr;gap:.9rem}
+  .hoje-item .rotulo{color:var(--suave);font-size:.72rem;font-weight:600;
+    text-transform:uppercase;letter-spacing:.06em}
+  .hoje-item .valor{font-size:1.25rem;font-weight:700;margin-top:.2rem;
+    font-variant-numeric:tabular-nums}
+  .hoje-linha{margin-top:.75rem;font-size:.88rem;color:var(--suave);line-height:1.45}
+  .hoje-linha b{color:var(--texto)}
+}
+
+/* ---------- Carrossel de cartões e metas (só celular) ---------- */
+/* No desktop o contêiner é um bloco comum: os itens empilham como
+   sempre. No celular, HAVENDO mais de um item (:has com 2º filho), a
+   lista vira carrossel horizontal com snap; com um item só, nada
+   muda. */
+@media(max-width:760px){
+  .dash-carrossel:has(> :nth-child(2)){display:flex;gap:.8rem;
+    overflow-x:auto;scroll-snap-type:x mandatory;
+    padding:.1rem .1rem .45rem;scrollbar-width:none}
+  .dash-carrossel:has(> :nth-child(2))::-webkit-scrollbar{display:none}
+  .dash-carrossel:has(> :nth-child(2)) > *{flex:0 0 86%;min-width:0;
+    scroll-snap-align:start;margin-bottom:0}
+}
+
+/* ---------- Deslizar para agir (só celular/toque) ---------- */
+/* Receitas/Despesas: o painel .mov2-acoes (os botões reais de
+   pagar/editar/excluir) mora fora da tela, à direita, e desliza para
+   dentro quando o item ganha .sw-aberto pelo gesto. Dashboard: a
+   faixa .mov-swipe-acoes (Editar/Excluir) faz o mesmo sobre a célula
+   do valor. Fora do media query, a faixa do Dashboard nem existe. */
+.mov-swipe-acoes{display:none}
+@media(max-width:760px){
+  .mov2-item{position:relative;overflow:hidden}
+  .mov2-acoes{position:absolute;top:0;right:0;bottom:0;z-index:3;
+    display:flex;align-items:center;gap:.4rem;padding:0 .55rem;
+    background:var(--superficie-2);border-left:1px solid var(--borda);
+    transform:translateX(103%);visibility:hidden;
+    transition:transform .18s ease,visibility 0s linear .18s}
+  .mov2-item.sw-aberto .mov2-acoes{transform:none;visibility:visible;
+    transition:transform .18s ease}
+  .mov2-acoes .btn-icone{background:var(--superficie);
+    border:1px solid var(--borda);border-radius:9px;
+    min-width:44px;min-height:44px;padding:.45rem}
+  .mov2-acoes [data-excluir]{color:var(--negativo)}
+  .mov-tabela td.num{position:relative}
+  .mov-swipe-acoes{display:flex;align-items:center;gap:.4rem;
+    position:absolute;top:0;right:0;bottom:0;z-index:3;
+    padding:0 .5rem;background:var(--superficie-2);
+    border-left:1px solid var(--borda);
+    transform:translateX(103%);visibility:hidden;
+    transition:transform .18s ease,visibility 0s linear .18s}
+  tr.sw-aberto .mov-swipe-acoes{transform:none;visibility:visible;
+    transition:transform .18s ease}
+  .mov-swipe-acoes [data-swipe-excluir]{color:var(--negativo)}
+}
+
+/* ---------- Escanear boleto (só celular) ---------- */
+/* A zona do botão só aparece até 760px; a leitura (BarcodeDetector ou
+   foto) é conduzida pelo app.js. O vídeo da câmera ao vivo fica
+   contido no modal, com canto discreto. */
+.escanear-zona{display:none}
+@media(max-width:760px){
+  .escanear-zona{display:block;margin-top:1rem}
+  .escanear-estado{margin-top:.6rem}
+  .escanear-estado:empty{margin-top:0}
+  .escanear-video{display:block;width:100%;max-height:240px;object-fit:cover;
+    border-radius:10px;border:1px solid var(--borda);margin-bottom:.6rem;
+    background:#000}
+  .escanear-ok{display:flex;gap:.45rem;align-items:flex-start;
+    color:var(--suave);font-size:.88rem;line-height:1.45}
+  .escanear-ok svg{flex:0 0 auto;margin-top:.15rem;color:var(--verde)}
+}
+
+/* ---------- Compartilhar resumo (só celular) ---------- */
+/* navigator.share é recurso de celular (e de alguns navegadores de
+   desktop); o botão do pacote mobile aparece só até 760px — o
+   fallback wa.me cobre quem não tem share nativo. */
+.btn-compartilhar{display:none}
+@media(max-width:760px){
+  .btn-compartilhar{display:inline-flex}
+}
+
+/* ---------- Trava por biometria (tela cheia, qualquer largura) ---------- */
+/* Overlay da trava LOCAL por WebAuthn: cobre tudo (z-index 400, acima
+   até do boot) até o aparelho confirmar a digital/rosto — ou o
+   usuário sair pela porta de saída que está sempre visível. */
+.trava-app{position:fixed;inset:0;z-index:400;background:var(--fundo);
+  color:var(--texto);display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:.85rem;padding:1.2rem;text-align:center}
+.trava-app .trava-txt{color:var(--suave);max-width:420px;font-size:.92rem;line-height:1.5}
+.trava-app .trava-erro{color:var(--negativo);font-size:.88rem;max-width:420px;line-height:1.45}
+
+/* Movimento reduzido também vale para as peças novas do pacote. */
+@media (prefers-reduced-motion: reduce){
+  .saldo-fixo,.mov2-acoes,.mov-swipe-acoes{transition:none}
 }

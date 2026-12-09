@@ -382,3 +382,91 @@ por hash e por baseline de valores antes/depois).
   cada módulo renderiza sob guarda — uma falha mostra "tentar
   novamente" naquele módulo, sem derrubar o Dashboard; estados
   vazios específicos por módulo.
+
+## Atualização v26 — pacote mobile completo (aprovado pelo Lucas, 2026-12-09)
+
+Tudo abaixo só existe/funciona no celular: as regras visuais novas
+vivem dentro de `@media(max-width:760px)` ou atrás de classes que o
+CSS mantém ocultas fora dele. **O desktop não muda um pixel**
+(verificado por checagem estrutural: cada regra de exibição nova
+existe só dentro do media query; as bases são `display:none`).
+Detecção como o app já fazia: largura ≤760px, toque e
+`display-mode: standalone`. Tokens v25, animações de 180ms,
+`prefers-reduced-motion` zerando as transições novas e safe-area nos
+elementos fixos. Arquivos: `index.html`, `styles.css`, `js/app.js`,
+`manifest.webmanifest`, `sw.js` (cache `poupai-shell-v26`).
+`js/calc.js`, `js/store.js` e `js/bot.js` intocados.
+
+- **Saldo fixo no topo**: barrinha fina (`#saldo-fixo`) fixa logo
+  abaixo da topbar mobile (topo 53px, z-index 29 — abaixo da topbar,
+  dos modais e do botão da PoupaBot; nunca cobre a barra inferior).
+  Aparece ao rolar mais de 170px em qualquer página principal e some
+  no topo. Mostra "Saldo" + valor via `fmt()` — **respeita o modo
+  privacidade da v25** (mascarado quando ativo) — e o botão do olho
+  alterna a mesma preferência global (`poupai_privacidade_v1`).
+- **Atalhos do ícone instalado (PWA)**: `manifest.webmanifest` ganhou
+  `shortcuts` — "Nova despesa" (`./index.html?acao=despesa`) e "Nova
+  receita" (`./index.html?acao=receita`), reutilizando o ícone
+  existente `assets/favicon-192.png`. Ao abrir logado com o
+  parâmetro, o app abre direto o modal de nova movimentação no tipo
+  certo e limpa o parâmetro da URL (`history.replaceState`).
+- **Deslizar pra agir**: nas listas de Receitas/Despesas e nas
+  "Últimas movimentações" do Dashboard, deslizar um item para a
+  esquerda revela **Editar** e **Excluir** — as MESMAS ações reais
+  das páginas (mesma edição, mesma confirmação de exclusão, mesmo
+  `S.remove`). Deslizar de volta ou tocar fora fecha; só um item fica
+  aberto por vez. Intenção horizontal precisa vencer a vertical
+  (rolagem intacta), o clique gerado pelo próprio deslize é suprimido
+  apenas naquele item, e o clique normal continua abrindo a página.
+  No desktop nada muda: as ações continuam como botões, como hoje.
+- **Teclado numérico**: os 9 campos monetários dos formulários
+  (receita, despesa, modal de movimentação, cartão, meta, extras,
+  aporte/retirada de meta e importação) ganharam
+  `inputmode="decimal"` — sem mudar validação nem máscara. Campos
+  inteiros (meses, dias de fechamento/vencimento, parcelas) ficaram
+  fora de propósito.
+- **Escanear boleto**: botão "Escanear boleto" no modal de nova
+  despesa (zona só-mobile). Caminho 1: câmera ao vivo via
+  `getUserMedia` + `BarcodeDetector` (formatos `itf`/`code_128`),
+  com cancelar. Caminho 2: foto da galeria/câmera (`capture`) lida
+  pelo mesmo detector via `createImageBitmap`. Aceita código de
+  barras de 44 dígitos ou linha digitável de 47 (convertida), sempre
+  com **DV módulo 11 validado** — código adulterado é recusado com
+  aviso. Decodifica SÓ o que o código de barras de boleto realmente
+  traz: valor (campo valor, quando > 0) e vencimento (fator de
+  vencimento, ciclos 1997 e 2025). Descrição recebe apenas "Boleto
+  bancário" se estiver vazia — beneficiário NÃO vem no código e não
+  é inventado. O formulário continua sendo a revisão, como na
+  importação de fatura. **Limitação real:** `BarcodeDetector` existe
+  no Chrome/Android; no iOS/Safari o botão abre a captura da foto e
+  orienta a digitar o código — **não há OCR** (nada de leitura falsa).
+- **Compartilhar resumo**: botão "Compartilhar" no Dashboard (valores
+  do período ativo) e em Relatórios (mês atual), só visível no
+  celular. Texto puro com período, receitas, despesas, resultado e
+  saldo — tudo dos cálculos reais. Usa `navigator.share`; sem ele,
+  abre o WhatsApp (`wa.me`) com o mesmo texto. **Com o modo
+  privacidade ativo, o compartilhamento é bloqueado com aviso** —
+  nenhum valor sai mascarado nem disfarçado.
+- **Bloqueio do app com biometria (opt-in)**: em Configurações,
+  "Bloqueio do app neste aparelho" — a seção só aparece se o
+  aparelho/navegador tiver WebAuthn com autenticador de plataforma.
+  Cadastro e desbloqueio usam `navigator.credentials`
+  (plataforma, UV obrigatório). A trava (overlay sobre a interface)
+  aparece ao abrir o app com o bloqueio ativo para a conta logada e
+  ao voltar de 5+ minutos em segundo plano. Preferência e credencial
+  ficam SÓ neste aparelho (`poupai_biometria_v1` no localStorage,
+  vinculado ao e-mail da conta). **Deixado claro na interface: é uma
+  trava local sobre a sessão já logada — NÃO substitui o login/senha
+  do Supabase nem é um novo método de autenticação da conta.** Saída
+  sempre visível na tela de trava: "Sair da conta" (modo Supabase) ou
+  "Desativar o bloqueio e entrar" (modo local) — ninguém fica preso
+  fora da própria conta.
+- **Carrossel mobile**: no Dashboard ≤760px, os módulos de Cartões e
+  Metas viram carrossel horizontal com scroll-snap **somente quando
+  há 2+ itens** (regra `:has(>:nth-child(2))`); com um item só, o
+  layout é o de sempre. Desktop intacto.
+- **Resumo do dia "Hoje"**: primeiro módulo do Dashboard, só visível
+  no celular: entrou hoje, saiu hoje (via `calc` no dia atual) e o
+  próximo vencimento real — com contagem de vencidas quando houver.
+  Entra na personalização da v25 como módulo opcional (`hoje`), com
+  o rótulo deixando claro que só aparece no celular.

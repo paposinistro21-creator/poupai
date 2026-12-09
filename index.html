@@ -60,6 +60,18 @@
     </div>
     <button class="btn-tema" id="btn-tema-mobile" type="button" aria-label="Alternar tema"></button>
   </div>
+
+  <!-- Saldo fixo no topo (v26, só celular ≤760px): barrinha fina que
+       surge ao rolar a página, com o saldo atual e o mesmo olho do modo
+       privacidade. Montada uma vez aqui; o app.js atualiza o valor, o
+       ícone e a visibilidade (classe .visivel). No desktop, o CSS a
+       mantém sempre oculta. -->
+  <div class="saldo-fixo" id="saldo-fixo" aria-hidden="true">
+    <span class="sf-rotulo">Saldo</span>
+    <span class="sf-valor" id="sf-valor"></span>
+    <button class="sf-olho" id="sf-olho" type="button" tabindex="-1" aria-label="Ocultar valores"></button>
+  </div>
+
   <main class="conteudo">
     <div id="pagina"></div>
   </main>
