@@ -1,8 +1,11 @@
 /* ==========================================================================
-   Poupaí v2.1 — fintech profissional
-   Azul-marinho #0B1728 · Azul petróleo #10344A · Verde institucional #159B68
-   Branco #FFFFFF · Cinza claro #F3F5F7 · Cinza texto #687786
-   Tema claro é o padrão; tema escuro via [data-tema="escuro"] no <html>.
+   Poupaí v22 — fintech premium (redesign completo do frontend)
+   Verde-esmeralda de destaque · azul-marinho profundo no tema escuro ·
+   branco no tema claro. Premium e minimalista: bordas discretas, sombras
+   SUAVES, gradientes SUTIS (só no botão primário, no FAB e no painel do
+   saldo), tipografia de sistema (PWA offline, sem fonte externa).
+   Tema escuro é o padrão inicial; claro via :root sem [data-tema="escuro"].
+   Regra de ouro do produto: menos elementos, mais qualidade.
    ========================================================================== */
 :root{
   color-scheme:light;
@@ -31,10 +34,19 @@
      superfícies usam os degraus abaixo, medidos por tema. */
   --nav-ativa-fundo:rgba(16,185,129,.16);
   --nav-ativa-texto:#0F7A50; --nav-ativa-linha:#10B981;
-  /* Superfícies planas: painéis e faixas se separam por hairline e
-     respiro, nunca por sombra — --sombra existe só para zerar de uma
-     vez qualquer sombra de superfície (elevação real usa --sombra-modal). */
-  --raio:9px; --sombra:none;
+  /* Elevação discreta do redesign v22: hairline + sombra suave e curta
+     nos painéis (nada de sombra espalhada de template); elevação real
+     (modais, menus flutuantes) usa --sombra-modal. */
+  --raio:12px; --sombra:0 1px 2px rgba(11,23,40,.05),0 10px 28px -14px rgba(11,23,40,.16);
+  /* Gradiente sutil do botão primário e do FAB: dois degraus vizinhos do
+     verde de ação — presença de fintech sem virar enfeite. */
+  --grad-verde:linear-gradient(180deg,var(--verde-acao),var(--verde-acao-hover));
+  --sombra-fab:0 10px 24px -8px rgba(9,80,55,.5);
+  /* Painel do saldo (Dashboard): branco que respira para um verde quase
+     invisível, com um halo esmeralda contido no canto — o único fundo
+     com gradiente do app. */
+  --hero-fundo:radial-gradient(640px 220px at 88% -30%,rgba(21,155,104,.10),transparent 62%),
+    linear-gradient(135deg,#FFFFFF 0%,#EFF7F2 100%);
   /* Escala de espaçamento do layout: um único intervalo entre seções,
      um respiro dentro dos grupos (campos, zonas do chat) e a largura
      interna padrão do painel. Nada de valores soltos fora desta escala. */
@@ -63,6 +75,13 @@
   /* Ativo da navegação no tema escuro: degraus claros do esmeralda
      (o fundo translúcido é o mesmo — a sidebar é escura nos dois temas). */
   --nav-ativa-texto:#4CC38A; --nav-ativa-linha:#10B981;
+  /* Elevação e hero no escuro: sombra mais funda e curta; o painel do
+     saldo ganha o marinho em dois degraus com o mesmo halo esmeralda
+     contido do tema claro. */
+  --sombra:0 1px 2px rgba(0,0,0,.4),0 14px 34px -16px rgba(0,0,0,.55);
+  --sombra-fab:0 10px 24px -8px rgba(0,0,0,.6);
+  --hero-fundo:radial-gradient(640px 220px at 88% -30%,rgba(16,185,129,.15),transparent 62%),
+    linear-gradient(135deg,#0C2138 0%,#081830 58%,#071526 100%);
 }
 /* Tela de Receitas no tema claro: precisão de tokens desta superfície —
    fundo slate #F8FAFC e bordas #E2E8F0, via classe de página aplicada
@@ -75,7 +94,7 @@
    navegador exibe o shell do app junto da tela de login. */
 [hidden]{display:none !important}
 html{overflow-x:hidden;overflow-x:clip}
-body{font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   background:var(--fundo);color:var(--texto);min-height:100vh;min-height:100dvh;font-size:15px;line-height:1.5;
   overflow-x:hidden;overflow-x:clip;-webkit-font-smoothing:antialiased}
 img{max-width:100%}
@@ -95,7 +114,8 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
 .app{display:flex;min-height:100vh;min-height:100dvh}
 .sidebar{width:244px;flex:0 0 244px;background:var(--sidebar-fundo);color:var(--sidebar-texto);
   padding:1.25rem .85rem;display:flex;flex-direction:column;gap:.45rem;
-  position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto}
+  position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;
+  transition:width .22s ease,flex-basis .22s ease,padding .22s ease}
 .logo{display:flex;align-items:center;gap:.6rem;padding:.2rem .45rem 1.15rem}
 .logo-img{width:40px;height:40px;flex:0 0 auto;border-radius:9px;object-fit:cover}
 .logo-img.grande{width:52px;height:52px;border-radius:11px}
@@ -123,6 +143,44 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
 /* Chevron do item ativo: só aparece na página atual, à direita. */
 .nav-chev{margin-left:auto;display:none;flex:0 0 auto}
 .nav-item.ativa .nav-chev{display:inline-flex}
+/* Grupos da navegação (Finanças, Planejamento, Sistema): rótulo miúdo
+   em caixa-alta que organiza sem pesar — some no menu recolhido. */
+.nav-grupo-rotulo{font-size:.67rem;font-weight:700;text-transform:uppercase;letter-spacing:.09em;
+  color:var(--sidebar-suave);padding:.95rem .75rem .3rem}
+.nav-grupo-rotulo:first-child{padding-top:.1rem}
+/* Botão recolher/expandir: linha discreta sob a marca, mesmo idioma dos
+   itens do menu. O chevron gira 180° conforme o estado. */
+.btn-recolher{display:flex;align-items:center;gap:.55rem;width:100%;margin:-.55rem 0 .35rem;
+  background:none;border:none;border-radius:9px;padding:.5rem .75rem;
+  color:var(--sidebar-suave);font-size:.82rem;font-weight:500;text-align:left;
+  transition:background .15s ease,color .15s ease}
+.btn-recolher:hover{background:var(--sidebar-hover);color:#fff}
+.btn-recolher .ic{display:inline-flex;flex:0 0 auto}
+.btn-recolher .ic svg{transform:rotate(180deg);transition:transform .22s ease}
+body.nav-recolhida .btn-recolher .ic svg{transform:none}
+/* Tooltip do menu recolhido: etiqueta flutuante posicionada pelo app.js
+   (fixed, fora da sidebar — nunca cortada pelo overflow dela). */
+.nav-dica{position:fixed;z-index:260;transform:translateY(-50%);pointer-events:none;
+  background:var(--marinho);color:#fff;font-size:.8rem;font-weight:500;line-height:1.3;
+  padding:.42rem .65rem;border-radius:8px;box-shadow:var(--sombra-modal);
+  opacity:0;transition:opacity .13s ease}
+.nav-dica.visivel{opacity:1}
+/* ---------- Menu recolhido (desktop): só ícones, 76px ---------- */
+@media(min-width:861px){
+  body.nav-recolhida .sidebar{width:76px;flex-basis:76px;padding:1.25rem .6rem}
+  body.nav-recolhida .sidebar .logo{justify-content:center;padding-left:0;padding-right:0}
+  body.nav-recolhida .logo h1{display:none}
+  body.nav-recolhida .btn-recolher{justify-content:center;padding:.5rem 0}
+  body.nav-recolhida .btn-recolher .recolher-rot{display:none}
+  body.nav-recolhida .nav-grupo-rotulo{display:none}
+  body.nav-recolhida .nav-item{justify-content:center;padding:.62rem 0}
+  body.nav-recolhida .nav-nome,body.nav-recolhida .nav-chev{display:none}
+  body.nav-recolhida .usuario-bloco{justify-content:center}
+  body.nav-recolhida .usuario-txt{display:none}
+  body.nav-recolhida .rodape .versao,body.nav-recolhida .rodape .assinatura{display:none}
+  body.nav-recolhida .btn-sair,body.nav-recolhida .btn-tema,body.nav-recolhida .btn-instalar-app{justify-content:center;padding:.55rem 0}
+  body.nav-recolhida .btn-sair span,body.nav-recolhida .btn-tema span,body.nav-recolhida .btn-instalar-app span{display:none}
+}
 .sidebar .rodape{margin-top:auto;padding:1rem .45rem 0;border-top:1px solid var(--sidebar-borda);
   color:var(--sidebar-suave);font-size:.8rem;line-height:1.5}
 .sidebar .rodape b{color:#fff;font-size:.92rem;line-height:1.3}
@@ -171,12 +229,14 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
 :root[data-tema="escuro"] .onda{opacity:.35}
 
 /* ---------- Botões ---------- */
-.btn{display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:8px;
+.btn{display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:10px;
   padding:.58rem 1.05rem;font-weight:600;font-size:.92rem;text-decoration:none;
-  transition:background .15s ease,border-color .15s ease,color .15s ease;background:none;color:var(--texto)}
+  transition:background .15s ease,border-color .15s ease,color .15s ease,filter .15s ease;background:none;color:var(--texto)}
 .btn:active{transform:translateY(1px)}
-.btn-verde{background:var(--verde-acao);color:#fff}
-.btn-verde:hover{background:var(--verde-acao-hover)}
+/* Primário: gradiente sutil entre os dois degraus do verde de ação +
+   sombra curta da mesma família — o botão "de banco" do sistema. */
+.btn-verde{background:var(--grad-verde);color:#fff;box-shadow:0 6px 16px -8px rgba(9,80,55,.55)}
+.btn-verde:hover{filter:brightness(1.07)}
 .btn-contorno{background:transparent;color:var(--texto);border-color:var(--borda-forte)}
 .btn-contorno:hover{border-color:var(--suave)}
 .btn-painel{background:var(--superficie);color:var(--texto);border-color:var(--borda)}
@@ -302,6 +362,98 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
 .dash-sub{color:var(--suave);font-size:.98rem;margin-top:.2rem}
 .dash-cab .data{margin-top:.1rem}
 
+/* ---------- Saldo em destaque (Dashboard v22) ---------- */
+/* O saldo total é O elemento principal da página: painel próprio com o
+   gradiente contido do token --hero-fundo, valor em 2.5rem e, abaixo de
+   uma hairline, os três indicadores do período em colunas discretas. */
+.saldo-hero{border:1px solid var(--borda);border-radius:16px;background:var(--hero-fundo);
+  box-shadow:var(--sombra);padding:1.5rem 1.6rem 1.35rem;margin-bottom:var(--esp-secao)}
+.saldo-hero .rotulo{color:var(--suave);font-size:.76rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em}
+.saldo-valor{font-size:2.5rem;font-weight:800;letter-spacing:-.02em;line-height:1.12;
+  margin-top:.35rem;font-variant-numeric:tabular-nums}
+.saldo-var{margin-top:.4rem;font-size:.88rem;color:var(--suave)}
+.saldo-inds{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;
+  margin-top:1.3rem;padding-top:1.15rem;border-top:1px solid var(--borda)}
+.saldo-ind{min-width:0}
+.saldo-ind .rotulo{color:var(--suave);font-size:.72rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em}
+.saldo-ind .valor{font-size:1.18rem;font-weight:700;margin-top:.25rem;
+  font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.saldo-ind .extra{font-size:.8rem;margin-top:.2rem;color:var(--suave)}
+@media(max-width:640px){
+  .saldo-hero{padding:1.25rem 1.15rem 1.1rem}
+  .saldo-valor{font-size:2.05rem}
+  .saldo-inds{gap:.7rem}
+  .saldo-ind .valor{font-size:1rem}
+}
+
+/* ---------- Insights (Dashboard): só cálculo real ---------- */
+/* Linhas curtas derivadas dos dados do próprio usuário (maior categoria,
+   variação contra o mês anterior, meta mais avançada) — sem texto
+   decorativo: se não há base de cálculo, a linha não existe. */
+.insights{display:grid}
+.insight{display:flex;gap:.7rem;align-items:flex-start;padding:.6rem 0;border-bottom:1px solid var(--borda)}
+.insight:first-child{padding-top:0}
+.insight:last-child{border-bottom:none;padding-bottom:0}
+.insight-ic{color:var(--verde);display:flex;flex:0 0 auto;padding-top:.12rem}
+.insight p{font-size:.93rem;line-height:1.5}
+.insight p b{font-weight:700}
+
+/* ---------- Movimentações em lista (Receitas e Despesas v22) ---------- */
+/* Substitui a tabela do histórico: grupos por dia, selo da categoria com
+   a inicial, nome + categoria + marcadores, valor à direita e ações por
+   ícone (editar/excluir/pagar) — os mesmos data-* de antes. */
+.mov2-lista{display:grid}
+.mov2-dia{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;
+  padding:.9rem 0 .3rem;color:var(--suave);font-size:.76rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em}
+.mov2-grupo:first-child .mov2-dia{padding-top:.1rem}
+.mov2-dia span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mov2-item{display:flex;align-items:center;gap:.8rem;padding:.68rem .5rem;
+  margin:0 -.5rem;border-radius:10px;transition:background .12s ease}
+.mov2-item:hover{background:var(--superficie-2)}
+.cat-selo{width:38px;height:38px;flex:0 0 auto;border-radius:11px;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.95rem;background:var(--ok-suave);color:var(--positivo)}
+.cat-selo.des{background:var(--perigo-suave);color:var(--negativo)}
+.mov2-txt{flex:1;min-width:0}
+.mov2-txt b{display:block;font-size:.94rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mov2-meta{color:var(--suave);font-size:.8rem;display:flex;gap:.45rem;
+  flex-wrap:wrap;align-items:center;margin-top:.15rem}
+.mov2-lado{display:flex;flex-direction:column;align-items:flex-end;gap:.3rem;flex:0 0 auto}
+.mov2-valor{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mov2-acoes{display:flex;gap:.15rem}
+.mov2-acoes .btn-icone{padding:.3rem;color:var(--suave)}
+.mov2-acoes .btn-icone:hover{color:var(--texto)}
+
+/* ---------- Ação rápida flutuante (+) ---------- */
+/* Coluna da direita, ACIMA do botão da PoupaBot (que fica em bottom:20).
+   z-index 110 < 120 do bot: com o painel do assistente aberto, ele cobre
+   o (+) — os dois nunca disputam o mesmo toque. */
+.acao-flut{position:fixed;right:20px;bottom:92px;z-index:110;display:flex;
+  flex-direction:column;align-items:flex-end;gap:.6rem}
+#app[hidden] .acao-flut{display:none !important}
+.acao-fab{width:52px;height:52px;flex:0 0 auto;border-radius:50%;border:none;
+  background:var(--grad-verde);color:#fff;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:var(--sombra-fab);
+  transition:transform .18s ease,filter .15s ease}
+.acao-fab:hover{filter:brightness(1.07)}
+.acao-flut.aberta .acao-fab{transform:rotate(45deg)}
+.acao-menu{display:flex;flex-direction:column;gap:.45rem;align-items:flex-end;
+  animation:acao-sobe .16s ease}
+.acao-opcao{display:flex;align-items:center;gap:.55rem;background:var(--superficie);
+  color:var(--texto);border:1px solid var(--borda);border-radius:99px;
+  padding:.45rem .95rem .45rem .5rem;font-weight:600;font-size:.88rem;
+  box-shadow:var(--sombra);transition:border-color .15s ease}
+.acao-opcao:hover{border-color:var(--verde)}
+.acao-op-ic{width:28px;height:28px;border-radius:50%;flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center}
+.acao-op-ic.rec{background:var(--ok-suave);color:var(--positivo)}
+.acao-op-ic.des{background:var(--perigo-suave);color:var(--negativo)}
+@keyframes acao-sobe{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
 /* ---------- Dashboard ---------- */
 /* Indicadores na MESMA faixa de extrato das demais superfícies: os 4
    cards de KPI da referência visual (selo tonal circular, sparkline,
@@ -347,7 +499,12 @@ input,select,textarea{font:inherit;color:inherit;caret-color:var(--verde-acao)}
 .mov-item{display:flex;gap:.75rem;align-items:center;padding:.62rem 0;border-bottom:1px solid var(--borda)}
 .mov-item:last-child{border-bottom:none;padding-bottom:0}
 .mov-item:first-child{padding-top:0}
-.mov-ic{display:inline-flex;flex:0 0 auto;color:var(--suave);align-items:center}
+/* No Dashboard, o ícone da movimentação vive num quadrado arredondado
+   de tinta suave: verde fechado para receita, tijolo para despesa. */
+.mov-ic{display:inline-flex;flex:0 0 auto;color:var(--suave);align-items:center;
+  width:34px;height:34px;border-radius:10px;background:var(--superficie-2);justify-content:center}
+.mov-ic.rec{background:var(--ok-suave);color:var(--positivo)}
+.mov-ic.des{background:var(--perigo-suave);color:var(--negativo)}
 .mov-txt{flex:1;min-width:0}
 .mov-txt b{display:block;font-size:.93rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mov-txt>span{color:var(--suave);font-size:.8rem}
@@ -431,9 +588,13 @@ tbody tr:hover td{background:var(--superficie-2)}
 
 /* ---------- Modal (nova movimentação) ---------- */
 .modal-fundo{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:flex-start;
-  justify-content:center;padding:4vh 1rem 1rem;z-index:150;overflow-y:auto}
+  justify-content:center;padding:4vh 1rem 1rem;z-index:150;overflow-y:auto;
+  animation:fade-in .15s ease}
 .modal-card{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
-  padding:1.4rem 1.5rem;width:100%;max-width:560px;box-shadow:var(--sombra-modal)}
+  padding:1.4rem 1.5rem;width:100%;max-width:560px;box-shadow:var(--sombra-modal);
+  animation:modal-in .18s ease}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes modal-in{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
 .modal-cab{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem}
 .modal-cab h3{font-size:1.08rem;font-weight:700}
 /* Diálogo de confirmação (ações destrutivas): mesmo scrim e cartão do
@@ -693,6 +854,10 @@ tbody tr:hover td{background:var(--superficie-2)}
      até o teto menos barra inferior, botão e safe-areas. */
   .bot-flut{right:12px;left:12px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
   .bot-painel{width:100%;height:calc(100dvh - 150px - env(safe-area-inset-bottom,0px))}
+  /* O (+) sobe a mesma coluna da PoupaBot: barra inferior (~57px) +
+     botão do bot (56px) + respiros, sempre acima dele e abaixo do
+     painel aberto (que o cobre, z-index 120 > 110). */
+  .acao-flut{right:12px;bottom:calc(140px + env(safe-area-inset-bottom,0px))}
 }
 
 /* ---------- Celular estreito: login, landing e grids em 1 coluna ---------- */
@@ -779,7 +944,7 @@ tbody tr:hover td{background:var(--superficie-2)}
      modais, avisos temporários e qualquer controle interativo. Nos
      Relatórios, a faixa e a grade de categorias DA TELA também ficam
      fora — o papel usa o sumário executivo e as tabelas ranqueadas. */
-  .sidebar,.barra-inferior,.topbar-mobile,.toasts,.bot-flut,#mais,#modal,
+  .sidebar,.barra-inferior,.topbar-mobile,.toasts,.bot-flut,.acao-flut,#mais,#modal,
   #banner-local,#auth,.btn,.btn-icone,.no-print,.rel-tela,.rel-grade-cat{display:none !important}
   .print-only{display:block !important}
 
@@ -915,8 +1080,9 @@ tbody tr:hover td{background:var(--superficie-2)}
 /* Quem pede menos movimento no sistema recebe os mesmos estados, sem a
    animação: o conteúdo continua aparecendo, só não se desloca. */
 @media (prefers-reduced-motion: reduce){
-  .toast,.sheet-card,.boot-linhas span,.bot-fab,.bot-painel,.pontos span{animation:none}
-  .bot-fab{transition:none}
+  .toast,.sheet-card,.boot-linhas span,.bot-fab,.bot-painel,.pontos span,
+  .acao-menu,.modal-fundo,.modal-card{animation:none}
+  .bot-fab,.acao-fab,.sidebar,.btn-recolher .ic svg{transition:none}
   .progresso>div{transition:none}
   .chat-historico{scroll-behavior:auto}
   html{scroll-behavior:auto}
