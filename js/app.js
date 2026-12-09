@@ -97,6 +97,7 @@
     relogio: '<path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
     coroa: '<path d="m3 7 4.6 4.2L12 5l4.4 6.2L21 7l-1.7 11.2H4.7L3 7z"/><path d="M5 21h14"/>',
     chevd: '<path d="m9 18 6-6-6-6"/>',
+    fixar: '<path d="M12 17v5"/><path d="M9 3h6a1 1 0 0 1 1 1v6.3l2.3 2.8a1 1 0 0 1-.8 1.6H6.5a1 1 0 0 1-.8-1.6L8 10.3V4a1 1 0 0 1 1-1z"/>',
     lixeira: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
     maleta: '<rect x="2.5" y="7.5" width="19" height="13" rx="2.5"/><path d="M8.5 7.5V6A3.5 3.5 0 0 1 12 2.5h0A3.5 3.5 0 0 1 15.5 6v1.5"/><path d="M2.5 12.5h19"/>',
@@ -178,10 +179,15 @@
     document.documentElement.dataset.tema = tema;
     try { localStorage.setItem("granario_tema_v2", tema); } catch (e) { /* ok */ }
     const rotulo = tema === "escuro" ? "Tema claro" : "Tema escuro";
-    const ic = tema === "escuro" ? icone("sol", 17) : icone("lua", 17);
+    const ic = tema === "escuro" ? icone("sol", 20) : icone("lua", 20);
     ["#btn-tema", "#btn-tema-mobile"].forEach((sel) => {
       const b = $(sel);
-      if (b) b.innerHTML = `${ic}<span>${rotulo}</span>`;
+      if (b) {
+        b.innerHTML = `${ic}<span>${rotulo}</span>`;
+        // Nome acessível e tooltip do trilho acompanham o rótulo atual.
+        b.dataset.nome = rotulo;
+        b.setAttribute("aria-label", rotulo);
+      }
     });
     if (salvarRemoto && S.dados) S.saveConfig("tema_v2", tema).catch(() => {});
   }
@@ -491,21 +497,23 @@
   const ROTAS_MAIS = ["cartoes", "metas", "extras", "relatorios", "config"];
   const infoPagina = (id) => PAGINAS.find((p) => p[0] === id);
 
-  // Grupos da navegação lateral (redesign v22): as mesmas 8 páginas de
-  // PAGINAS, organizadas por função. PAGINAS continua a fonte dos nomes
-  // e ícones — o grupo é só apresentação.
+  // Categorias da navegação lateral (redesign premium v24): as mesmas
+  // 8 páginas de PAGINAS, organizadas por função — SOMENTE módulos reais
+  // do Poupaí, nenhuma página fictícia. PAGINAS continua a fonte dos
+  // nomes e ícones — a categoria é só apresentação.
   const GRUPOS_NAV = [
-    ["", ["dashboard"]],
-    ["Finanças", ["receitas", "despesas", "extras", "cartoes"]],
-    ["Planejamento", ["metas", "relatorios"]],
-    ["Sistema", ["config"]],
+    ["Visão geral", ["dashboard"]],
+    ["Financeiro", ["receitas", "despesas", "cartoes", "extras"]],
+    ["Planejamento", ["metas"]],
+    ["Análises", ["relatorios"]],
+    ["Administração", ["config"]],
   ];
 
   function montarNav() {
     const itemNav = (id) => {
       const [, ic, nome] = infoPagina(id);
-      return `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" data-nome="${nome}" aria-label="${nome}">
-         <span class="ic">${icone(ic, 20)}</span><span class="nav-nome">${nome}</span><span class="nav-chev">${icone("chevd", 16)}</span></button>`;
+      return `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" data-nome="${nome}" aria-label="${nome}"${id === paginaAtual ? ' aria-current="page"' : ""}>
+         <span class="ic">${icone(ic, 20)}</span><span class="nav-nome">${nome}</span></button>`;
     };
     $("#nav-lateral").innerHTML = GRUPOS_NAV.map(([rotulo, ids]) =>
       `${rotulo ? `<div class="nav-grupo-rotulo" aria-hidden="true">${rotulo}</div>` : ""}${ids.map(itemNav).join("")}`).join("");
@@ -523,32 +531,145 @@
     if (mais) mais.addEventListener("click", abrirMais);
   }
 
-  // ---------------- Menu lateral recolhível (desktop) ----------------
-  // Expandido: ícone + nome. Recolhido: só ícones (76px), com tooltip ao
-  // passar o mouse. A preferência persiste como a do tema: localStorage
-  // na hora + saveConfig quando há dados carregados.
-  let menuRecolhido = false;
-  function aplicarMenuRecolhido(recolhido, salvar = true) {
-    menuRecolhido = !!recolhido;
-    document.body.classList.toggle("nav-recolhida", menuRecolhido);
-    const b = $("#btn-recolher");
-    if (b) {
-      b.setAttribute("aria-expanded", String(!menuRecolhido));
-      b.setAttribute("aria-label", menuRecolhido ? "Expandir menu" : "Recolher menu");
-      const rot = b.querySelector(".recolher-rot");
-      if (rot) rot.textContent = menuRecolhido ? "Expandir" : "Recolher menu";
-    }
-    if (!menuRecolhido) esconderNavDica();
-    if (salvar) {
-      try { localStorage.setItem("poupai_menu_recolhido", menuRecolhido ? "1" : "0"); } catch (e) { /* ok */ }
-      if (S.dados) S.saveConfig("menu_recolhido", menuRecolhido ? "1" : "0").catch(() => {});
-    }
+  // ---------------- Menu lateral v24: trilho + expansão inteligente ----------------
+  // Desktop: a sidebar é um trilho fixo de 72px (só ícones). Passar o
+  // mouse expande para 256px SOBRE o conteúdo (a sidebar é fixed — o
+  // conteúdo reserva sempre 72px e nunca se move). A abertura espera
+  // ~100ms de permanência do cursor (intenção de hover: é a janela em
+  // que o tooltip do item aparece, e evita abrir quando o mouse só
+  // atravessa o trilho a caminho do conteúdo); ao sair, o recolhimento
+  // espera ~300ms, para não cintilar em idas e vindas curtas. Teclado:
+  // foco dentro do menu expande na hora. Toque (tablet): o primeiro
+  // toque no trilho só expande (o clique é consumido); com o menu
+  // aberto, tocar num item navega e recolhe; tocar fora recolhe.
+  // O botão de fixar do cabeçalho mantém o menu expandido e salva a
+  // preferência (granario_menu_fixo_v1, o mesmo mecanismo local do
+  // tema): com o menu fixado, hover/foco/toque NÃO recolhem — só
+  // desafixar recolhe.
+  let menuExpandido = false;
+  let ponteiroNoMenu = false;
+  let focoNoMenu = false;
+  let expandidoPorToque = false;
+  let menuFixado = false;
+  try { menuFixado = localStorage.getItem("granario_menu_fixo_v1") === "1"; } catch (e) { /* ok */ }
+  let timerExpansaoMenu = null;
+  let timerRecolhimentoMenu = null;
+  let ignorarCliqueMenuAte = 0;
+
+  function cancelarRecolhimentoMenu() {
+    if (timerRecolhimentoMenu) { clearTimeout(timerRecolhimentoMenu); timerRecolhimentoMenu = null; }
   }
-  // Tooltip do menu recolhido: elemento único em position:fixed, fora da
-  // sidebar (o overflow dela cortaria uma etiqueta interna).
+  function agendarRecolhimentoMenu() {
+    if (menuFixado) return;
+    cancelarRecolhimentoMenu();
+    timerRecolhimentoMenu = setTimeout(() => {
+      timerRecolhimentoMenu = null;
+      if (!ponteiroNoMenu && !focoNoMenu && !expandidoPorToque) definirMenuExpandido(false);
+    }, 300);
+  }
+  function definirMenuExpandido(exp) {
+    if (timerExpansaoMenu) { clearTimeout(timerExpansaoMenu); timerExpansaoMenu = null; }
+    if (!exp && menuFixado) return; // fixado: só o botão de fixar recolhe
+    if (exp) cancelarRecolhimentoMenu();
+    if (menuExpandido === !!exp) return;
+    menuExpandido = !!exp;
+    document.body.classList.toggle("nav-expandida", menuExpandido);
+    if (!menuExpandido) expandidoPorToque = false;
+    esconderNavDica();
+  }
+  // Botão de fixar do cabeçalho: reflete e alterna a preferência salva.
+  function atualizarBotaoFixarMenu() {
+    const b = $("#btn-fixar-menu");
+    if (!b) return;
+    b.classList.toggle("fixado", menuFixado);
+    b.setAttribute("aria-pressed", menuFixado ? "true" : "false");
+    const rotulo = menuFixado ? "Desafixar menu" : "Fixar menu expandido";
+    b.setAttribute("aria-label", rotulo);
+    b.title = rotulo;
+  }
+  function alternarMenuFixado() {
+    menuFixado = !menuFixado;
+    try { localStorage.setItem("granario_menu_fixo_v1", menuFixado ? "1" : "0"); } catch (e) { /* ok */ }
+    atualizarBotaoFixarMenu();
+    if (menuFixado) definirMenuExpandido(true);
+    else definirMenuExpandido(ponteiroNoMenu || focoNoMenu || expandidoPorToque);
+  }
+
+  // Liga os comportamentos do menu na sidebar (uma vez, no boot).
+  function ligarMenuLateral() {
+    const aside = document.querySelector(".sidebar");
+    if (!aside) return;
+    // Botão de fixar do cabeçalho + preferência salva: quem fixou o
+    // menu já nasce com ele expandido.
+    const btnFixar = $("#btn-fixar-menu");
+    if (btnFixar) {
+      btnFixar.innerHTML = icone("fixar", 18);
+      btnFixar.addEventListener("click", (ev) => { ev.stopPropagation(); alternarMenuFixado(); });
+    }
+    atualizarBotaoFixarMenu();
+    if (menuFixado) definirMenuExpandido(true);
+    aside.addEventListener("mouseenter", () => {
+      ponteiroNoMenu = true;
+      cancelarRecolhimentoMenu();
+      if (!menuExpandido && !timerExpansaoMenu) {
+        timerExpansaoMenu = setTimeout(() => {
+          timerExpansaoMenu = null;
+          definirMenuExpandido(true);
+        }, 100);
+      }
+    });
+    aside.addEventListener("mouseleave", () => {
+      ponteiroNoMenu = false;
+      esconderNavDica();
+      if (timerExpansaoMenu) { clearTimeout(timerExpansaoMenu); timerExpansaoMenu = null; }
+      if (!expandidoPorToque && !focoNoMenu) agendarRecolhimentoMenu();
+    });
+    // Tooltip do trilho: qualquer elemento com data-nome dentro da
+    // sidebar (itens de navegação, perfil e botões do rodapé).
+    aside.addEventListener("mouseover", (ev) => {
+      const alvo = ev.target.closest ? ev.target.closest("[data-nome]") : null;
+      if (alvo && aside.contains(alvo)) mostrarNavDica(alvo);
+    });
+    aside.addEventListener("mouseout", (ev) => {
+      if (ev.target.closest && ev.target.closest("[data-nome]")) esconderNavDica();
+    });
+    aside.addEventListener("focusin", () => { focoNoMenu = true; definirMenuExpandido(true); });
+    aside.addEventListener("focusout", (ev) => {
+      if (ev.relatedTarget && aside.contains(ev.relatedTarget)) return;
+      focoNoMenu = false;
+      esconderNavDica();
+      if (!expandidoPorToque && !ponteiroNoMenu) agendarRecolhimentoMenu();
+    });
+    aside.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "touch" && !menuExpandido) {
+        expandidoPorToque = true;
+        definirMenuExpandido(true);
+        ignorarCliqueMenuAte = Date.now() + 500;
+      }
+    });
+    // Captura: o clique do toque que EXPANDIU não pode vazar para o
+    // item tocado; já o clique seguinte (menu aberto) aciona o item e
+    // recolhe o menu sobreposto.
+    aside.addEventListener("click", (ev) => {
+      if (Date.now() < ignorarCliqueMenuAte) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+      esconderNavDica();
+      if (expandidoPorToque) definirMenuExpandido(false);
+    }, true);
+    document.addEventListener("click", (ev) => {
+      if (expandidoPorToque && !aside.contains(ev.target)) definirMenuExpandido(false);
+    });
+  }
+
+  // Tooltip do trilho: elemento único em position:fixed, fora da
+  // sidebar (o overflow dela cortaria uma etiqueta interna). Só aparece
+  // com o menu recolhido — expandido, o próprio nome já está visível.
   let navDicaEl = null;
   function mostrarNavDica(alvo) {
-    if (!menuRecolhido || !alvo) return;
+    if (menuExpandido || !alvo) return;
     if (!navDicaEl) {
       navDicaEl = document.createElement("div");
       navDicaEl.className = "nav-dica";
@@ -3635,9 +3756,15 @@
       ? (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
       : (partes[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
     const premium = (S.profile?.plano || "essencial") === "premium";
-    info.innerHTML = `<div class="usuario-bloco">
+    // E-mail real da conta como segunda linha do perfil (rodapé v24) —
+    // só quando ele não é o próprio nome exibido (perfil sem nome usa o
+    // e-mail como nome; repetir seria ruído).
+    const email = S.profile?.email || "";
+    const mostrarEmail = !!(nome && email && email !== nome);
+    info.innerHTML = `<div class="usuario-bloco" data-nome="${esc(nome ? `${nome} · Plano ${S.profile?.plano || "essencial"}` : "Minha conta")}">
       <span class="avatar-iniciais" aria-hidden="true">${esc(iniciais)}</span>
       <div class="usuario-txt">${nome ? `<b>${esc(nome)}</b>` : ""}
+        ${mostrarEmail ? `<span class="usuario-email">${esc(email)}</span>` : ""}
         <span class="usuario-plano">${premium ? `<span class="coroa">${icone("coroa", 13)}</span>` : ""}Plano ${esc(S.profile?.plano || "essencial")} · ${S.modo === "supabase" ? "Conta conectada" : "Modo local (navegador)"}</span></div>
     </div>`;
   }
@@ -3684,28 +3811,11 @@
       const b = $(sel);
       if (b) b.addEventListener("click", alternarTema);
     });
-    // Menu recolhível: restaura a preferência (localStorage primeiro; a
-    // config remota, quando existe, é a palavra final — mesmo padrão do
-    // tema) e liga o botão da sidebar + o tooltip dos ícones.
-    let recSalvo = null;
-    try { recSalvo = localStorage.getItem("poupai_menu_recolhido"); } catch (e) { /* ok */ }
-    if (recSalvo !== null) aplicarMenuRecolhido(recSalvo === "1", false);
-    if (S.config && S.config.menu_recolhido != null) {
-      aplicarMenuRecolhido(S.config.menu_recolhido === "1", false);
-    }
-    const btnRecolher = $("#btn-recolher");
-    if (btnRecolher) btnRecolher.addEventListener("click", () => aplicarMenuRecolhido(!menuRecolhido));
-    const navLat = $("#nav-lateral");
-    if (navLat) {
-      navLat.addEventListener("mouseover", (ev) => {
-        const it = ev.target.closest ? ev.target.closest(".nav-item") : null;
-        if (it) mostrarNavDica(it);
-      });
-      navLat.addEventListener("mouseout", (ev) => {
-        if (ev.target.closest && ev.target.closest(".nav-item")) esconderNavDica();
-      });
-      navLat.addEventListener("click", esconderNavDica);
-    }
+    // Menu lateral v24: nasce como trilho (72px) e se comporta sozinho
+    // — hover expande em overlay, foco expande, toque expande; o botão
+    // de fixar do cabeçalho mantém o menu expandido com a preferência
+    // salva (ver ligarMenuLateral).
+    ligarMenuLateral();
     // Ação rápida (+): abre o menu; as opções abrem o modal de Nova
     // movimentação já no tipo escolhido; clique fora fecha.
     const fabBtn = $("#acao-fab");
@@ -3731,11 +3841,11 @@
         if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); navegar("dashboard"); }
       });
     });
-    $("#btn-sair").innerHTML = `${icone("sair", 16)}<span>Sair da conta</span>`;
+    $("#btn-sair").innerHTML = `${icone("sair", 20)}<span>Sair da conta</span>`;
     $("#btn-sair").addEventListener("click", async () => { await S.signOut(); location.reload(); });
     const btnInstalarApp = $("#btn-instalar-app");
     if (btnInstalarApp) {
-      btnInstalarApp.innerHTML = `${icone("instalar", 16)}<span>Instalar o Poupaí</span>`;
+      btnInstalarApp.innerHTML = `${icone("instalar", 20)}<span>Instalar o Poupaí</span>`;
       btnInstalarApp.addEventListener("click", abrirInstalacao);
     }
     if (S.modo === "supabase" && !S.user) renderAuth("entrar");
