@@ -100,6 +100,8 @@
     lixeira: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
     maleta: '<rect x="2.5" y="7.5" width="19" height="13" rx="2.5"/><path d="M8.5 7.5V6A3.5 3.5 0 0 1 12 2.5h0A3.5 3.5 0 0 1 15.5 6v1.5"/><path d="M2.5 12.5h19"/>',
+    lapis: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
   };
   const icone = (nome, tam = 20) =>
     `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
@@ -317,6 +319,21 @@
     return fmtData(iso);
   }
 
+  // Agrupa uma lista já ordenada (data desc) em blocos por dia — a base
+  // das listas de movimentações de Receitas e Despesas (redesign v22).
+  function gruposPorDia(lista) {
+    const grupos = [];
+    let atual = null;
+    for (const item of lista) {
+      if (!atual || atual[0] !== item.data) { atual = [item.data, []]; grupos.push(atual); }
+      atual[1].push(item);
+    }
+    return grupos;
+  }
+  // Inicial da categoria no selo da lista (a categoria é do usuário; sem
+  // categoria, o selo mostra "S" de "Sem categoria").
+  const inicialCategoria = (item) => (nomeCategoria(item.categoria_id) || "S").trim().charAt(0).toUpperCase();
+
   // Enquanto o formulário salva, o botão de envio fica desabilitado: toque
   // duplo no celular não duplica lançamento. Libera ao fim — no sucesso a
   // página costuma re-renderizar (o botão some); no erro, ele volta para
@@ -367,10 +384,12 @@
     });
   }
 
-  function abrirNovaMovimentacao() {
+  // tipoInicial: o botão flutuante (+) já escolhe "receita" ou "despesa";
+  // os demais chamadores abrem no padrão de sempre (despesa).
+  function abrirNovaMovimentacao(tipoInicial) {
     const modal = $("#modal");
     if (!modal) return;
-    let tipo = "despesa";
+    let tipo = tipoInicial === "receita" ? "receita" : "despesa";
     const campos = () => `
       <div class="segmento" role="tablist" aria-label="Tipo de movimentação">
         <button type="button" data-tipo="receita" class="${tipo === "receita" ? "ativo" : ""}">Receita</button>
@@ -472,11 +491,24 @@
   const ROTAS_MAIS = ["cartoes", "metas", "extras", "relatorios", "config"];
   const infoPagina = (id) => PAGINAS.find((p) => p[0] === id);
 
+  // Grupos da navegação lateral (redesign v22): as mesmas 8 páginas de
+  // PAGINAS, organizadas por função. PAGINAS continua a fonte dos nomes
+  // e ícones — o grupo é só apresentação.
+  const GRUPOS_NAV = [
+    ["", ["dashboard"]],
+    ["Finanças", ["receitas", "despesas", "extras", "cartoes"]],
+    ["Planejamento", ["metas", "relatorios"]],
+    ["Sistema", ["config"]],
+  ];
+
   function montarNav() {
-    const html = PAGINAS.map(([id, ic, nome]) =>
-      `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}">
-         <span class="ic">${icone(ic, 20)}</span>${nome}<span class="nav-chev">${icone("chevd", 16)}</span></button>`).join("");
-    $("#nav-lateral").innerHTML = html;
+    const itemNav = (id) => {
+      const [, ic, nome] = infoPagina(id);
+      return `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" data-nome="${nome}" aria-label="${nome}">
+         <span class="ic">${icone(ic, 20)}</span><span class="nav-nome">${nome}</span><span class="nav-chev">${icone("chevd", 16)}</span></button>`;
+    };
+    $("#nav-lateral").innerHTML = GRUPOS_NAV.map(([rotulo, ids]) =>
+      `${rotulo ? `<div class="nav-grupo-rotulo" aria-hidden="true">${rotulo}</div>` : ""}${ids.map(itemNav).join("")}`).join("");
     const barra = $("#nav-inferior");
     if (barra) {
       barra.innerHTML = ROTAS_BARRA.map((id) => {
@@ -490,6 +522,70 @@
     const mais = $("#tab-mais");
     if (mais) mais.addEventListener("click", abrirMais);
   }
+
+  // ---------------- Menu lateral recolhível (desktop) ----------------
+  // Expandido: ícone + nome. Recolhido: só ícones (76px), com tooltip ao
+  // passar o mouse. A preferência persiste como a do tema: localStorage
+  // na hora + saveConfig quando há dados carregados.
+  let menuRecolhido = false;
+  function aplicarMenuRecolhido(recolhido, salvar = true) {
+    menuRecolhido = !!recolhido;
+    document.body.classList.toggle("nav-recolhida", menuRecolhido);
+    const b = $("#btn-recolher");
+    if (b) {
+      b.setAttribute("aria-expanded", String(!menuRecolhido));
+      b.setAttribute("aria-label", menuRecolhido ? "Expandir menu" : "Recolher menu");
+      const rot = b.querySelector(".recolher-rot");
+      if (rot) rot.textContent = menuRecolhido ? "Expandir" : "Recolher menu";
+    }
+    if (!menuRecolhido) esconderNavDica();
+    if (salvar) {
+      try { localStorage.setItem("poupai_menu_recolhido", menuRecolhido ? "1" : "0"); } catch (e) { /* ok */ }
+      if (S.dados) S.saveConfig("menu_recolhido", menuRecolhido ? "1" : "0").catch(() => {});
+    }
+  }
+  // Tooltip do menu recolhido: elemento único em position:fixed, fora da
+  // sidebar (o overflow dela cortaria uma etiqueta interna).
+  let navDicaEl = null;
+  function mostrarNavDica(alvo) {
+    if (!menuRecolhido || !alvo) return;
+    if (!navDicaEl) {
+      navDicaEl = document.createElement("div");
+      navDicaEl.className = "nav-dica";
+      navDicaEl.setAttribute("aria-hidden", "true");
+      document.body.appendChild(navDicaEl);
+    }
+    const r = alvo.getBoundingClientRect();
+    navDicaEl.textContent = alvo.dataset.nome || "";
+    navDicaEl.style.left = `${r.right + 10}px`;
+    navDicaEl.style.top = `${r.top + r.height / 2}px`;
+    navDicaEl.classList.add("visivel");
+  }
+  function esconderNavDica() { if (navDicaEl) navDicaEl.classList.remove("visivel"); }
+
+  // ---------------- Ação rápida flutuante (+) ----------------
+  // Menu com Nova receita / Nova despesa — os dois abrem o MESMO modal
+  // "Nova movimentação" já com o tipo escolhido. Não existe "Nova
+  // transferência": o Poupaí tem saldo único, sem contas de origem e
+  // destino — botão sem função por trás não entra (regra do produto).
+  let fabAberto = false;
+  function abrirFab() {
+    const menu = $("#acao-menu"), fab = $("#acao-fab"), caixa = $("#acao-flut");
+    if (!menu || !fab || !caixa || caixa.hidden) return;
+    fabAberto = true;
+    menu.hidden = false;
+    caixa.classList.add("aberta");
+    fab.setAttribute("aria-expanded", "true");
+  }
+  function fecharFab() {
+    const menu = $("#acao-menu"), fab = $("#acao-fab"), caixa = $("#acao-flut");
+    if (!menu || !fabAberto) return;
+    fabAberto = false;
+    menu.hidden = true;
+    if (caixa) caixa.classList.remove("aberta");
+    fab.setAttribute("aria-expanded", "false");
+  }
+  function alternarFab() { if (fabAberto) fecharFab(); else abrirFab(); }
 
   // ---------------- Folha "Mais" (demais destinos no celular) ----------------
   function fecharMais() { const m = $("#mais"); if (m) m.innerHTML = ""; devolverFoco(); }
@@ -539,11 +635,13 @@
     const modal = $("#modal"), mais = $("#mais");
     if (modal && modal.innerHTML) fecharModal();
     else if (mais && mais.innerHTML) fecharMais();
+    else if (fabAberto) fecharFab();
     else if (botAberto) fecharBot();
   });
 
   function navegar(pagina) {
     fecharMais();
+    fecharFab();
     // Redirecionamento legado: a página "inicio" era a vitrine comercial
     // (hero + planos) e saiu da área logada. Qualquer chamada antiga —
     // link interno, estado restaurado ou atalho — cai no Dashboard.
@@ -566,6 +664,16 @@
     }[pagina];
     render();
     window.scrollTo({ top: 0 });
+    // Transição de página discreta (160ms, só opacidade/deslize mínimo);
+    // quem pediu menos movimento no sistema não recebe animação.
+    const pagEl = $("#pagina");
+    const menosMovimento = window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (pagEl && pagEl.animate && !menosMovimento) {
+      pagEl.animate(
+        [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+        { duration: 160, easing: "ease-out" });
+    }
     if (abrirBotDepois) abrirBot();
   }
 
@@ -578,6 +686,10 @@
     fecharBot();
     const botFlut = $("#bot-flut");
     if (botFlut) botFlut.hidden = true;
+    // Sem sessão também não há ação rápida (+).
+    fecharFab();
+    const acaoFlut = $("#acao-flut");
+    if (acaoFlut) acaoFlut.hidden = true;
     auth.innerHTML = `
     <div class="auth-wrap"><div class="auth-card">
       <div class="logo auth-logo">
@@ -806,6 +918,39 @@
     const varExtraPeriodo = `em ${rotuloPeriodo}`;
     const rotuloMesOuPeriodo = (base) => dashPeriodo === "mes" ? `${base} do Mês` : `${base} do Período`;
     const temSerie = serie.some((s) => s.receitas > 0 || s.despesas > 0);
+    // Insights do Dashboard: NO MÁXIMO três linhas, todas de cálculo real
+    // sobre os dados do usuário (nada de texto motivacional inventado).
+    // Sem base de cálculo, a linha simplesmente não entra na lista.
+    const insights = [];
+    if (des > 0 && cats.length) {
+      const top = cats[0];
+      const pctTop = Math.round((top.total / des) * 1000) / 10;
+      insights.push({
+        ic: "despesas",
+        html: `Sua maior categoria em ${rotuloPeriodo} é <b>${esc(top.categoria)}</b>: <b>${fmt(top.total)}</b> (${String(pctTop).replace(".", ",")}% das despesas do período).`,
+      });
+    }
+    if (dashPeriodo === "mes" && comp.variacao_despesas_pct !== null && comp.variacao_despesas_pct !== 0) {
+      const v = comp.variacao_despesas_pct;
+      insights.push({
+        ic: "relatorios",
+        html: `Suas despesas ${v > 0 ? "subiram" : "caíram"} <b>${String(Math.abs(Math.round(v * 10) / 10)).replace(".", ",")}%</b> em relação ao mês anterior: de <b>${fmt(comp.anterior.despesas)}</b> para <b>${fmt(comp.atual.despesas)}</b>.`,
+      });
+    }
+    if (metas.length) {
+      const melhor = metas.slice().sort((a, b) => b.percentual - a.percentual)[0];
+      if (melhor.percentual >= 100) {
+        insights.push({
+          ic: "metas",
+          html: `A meta <b>${esc(melhor.meta.nome)}</b> está concluída: <b>${fmt(melhor.acumulado)}</b> de ${fmt(melhor.objetivo)}.`,
+        });
+      } else if (melhor.percentual > 0) {
+        insights.push({
+          ic: "metas",
+          html: `A meta <b>${esc(melhor.meta.nome)}</b> está em <b>${String(melhor.percentual).replace(".", ",")}%</b> — faltam <b>${fmt(C.round2(Number(melhor.objetivo) - Number(melhor.acumulado)))}</b> para concluir.`,
+        });
+      }
+    }
 
     $("#pagina").innerHTML = `
     <div class="dash-cab">
@@ -834,19 +979,21 @@
 
     ${bannerFaturaHTML()}
 
-    <section class="extrato" role="group" aria-label="Indicadores financeiros">
-      <div class="extrato-item" data-kpi="saldo"><div class="rotulo">Saldo Total</div>
-        <div class="valor">${fmt(saldo)}</div>
-        <div class="extra">${varExtra(varSaldo)}</div></div>
-      <div class="extrato-item" data-kpi="receitas"><div class="rotulo">${rotuloMesOuPeriodo("Receitas")}</div>
-        <div class="valor positivo">${fmt(rec)}</div>
-        <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_receitas_pct) : varExtraPeriodo}</div></div>
-      <div class="extrato-item" data-kpi="despesas"><div class="rotulo">${rotuloMesOuPeriodo("Despesas")}</div>
-        <div class="valor negativo">${fmt(des)}</div>
-        <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_despesas_pct, false) : varExtraPeriodo}</div></div>
-      <div class="extrato-item" data-kpi="resultado"><div class="rotulo">${rotuloMesOuPeriodo("Saldo")}</div>
-        <div class="valor ${resultado >= 0 ? "positivo" : "negativo"}">${fmt(resultado)}</div>
-        <div class="extra">${dashPeriodo === "mes" ? varExtra(varResultado) : varExtraPeriodo}</div></div>
+    <section class="saldo-hero" aria-label="Saldo total e indicadores do período">
+      <div class="rotulo">Saldo Total</div>
+      <div class="saldo-valor" data-kpi="saldo">${fmt(saldo)}</div>
+      <div class="saldo-var">${varExtra(varSaldo)}</div>
+      <div class="saldo-inds">
+        <div class="saldo-ind" data-kpi="receitas"><div class="rotulo">${rotuloMesOuPeriodo("Receitas")}</div>
+          <div class="valor positivo">${fmt(rec)}</div>
+          <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_receitas_pct) : varExtraPeriodo}</div></div>
+        <div class="saldo-ind" data-kpi="despesas"><div class="rotulo">${rotuloMesOuPeriodo("Despesas")}</div>
+          <div class="valor negativo">${fmt(des)}</div>
+          <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_despesas_pct, false) : varExtraPeriodo}</div></div>
+        <div class="saldo-ind" data-kpi="resultado"><div class="rotulo">${rotuloMesOuPeriodo("Saldo")}</div>
+          <div class="valor ${resultado >= 0 ? "positivo" : "negativo"}">${fmt(resultado)}</div>
+          <div class="extra">${dashPeriodo === "mes" ? varExtra(varResultado) : varExtraPeriodo}</div></div>
+      </div>
     </section>
 
     <div class="grid-evo">
@@ -859,6 +1006,11 @@
         ${graficoDonutSVG(cats, des)}</section>
     </div>
 
+    ${insights.length ? `<section class="painel"><div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Insights do período</h3></div>
+      <div class="insights">${insights.map((i) => `
+        <div class="insight"><span class="insight-ic">${icone(i.ic, 18)}</span><p>${i.html}</p></div>`).join("")}
+      </div></section>` : ""}
+
     <section class="painel"><h3>Evolução do patrimônio <span class="sub">(saldo acumulado, 12 meses)</span></h3>
       ${graficoLinhaSVG(evo)}</section>
 
@@ -868,8 +1020,8 @@
           ${movs.length ? '<button class="btn-link" id="dash-ver-todas" type="button">Ver todas →</button>' : ""}</div>
         ${movs.length ? `<div class="mov-lista">${movs.slice(0, 6).map((m) => `
           <div class="mov-item">
-            <span class="mov-ic">${icone(m.tipo === "receita" ? "seta-cima" : "seta-baixo", 17)}</span>
-            <div class="mov-txt"><b>${esc(m.descricao)}</b><span>${m.tipo === "receita" ? "Receita" : "Despesa"} • ${rotuloDia(m.data)}</span></div>
+            <span class="mov-ic ${m.tipo === "receita" ? "rec" : "des"}">${icone(m.tipo === "receita" ? "seta-cima" : "seta-baixo", 17)}</span>
+            <div class="mov-txt"><b>${esc(m.descricao)}</b><span>${esc(nomeCategoria(m.categoria_id))} • ${rotuloDia(m.data)}</span></div>
             <span class="mov-valor ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}</span>
           </div>`).join("")}</div>`
         : '<div class="vazio">Nenhuma movimentação por aqui ainda. Use o botão "Nova movimentação" para registrar a primeira.</div>'}
@@ -993,14 +1145,21 @@
       <div class="campo"><label>Categoria</label><select id="rf-cat"><option value="">Todas</option>${opcoesCategorias("receita", receitaFiltro.categoria)}</select></div>
       <button class="btn btn-painel btn-pequeno" id="rf-limpar">Limpar filtros</button>
     </div>
-      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead>
-      <tbody>${lista.map((r) => `<tr>
-        <td>${fmtData(r.data)}</td><td>${esc(r.descricao)}</td>
-        <td><span class="cel-badges"><span class="tag tag-cat">${esc(nomeCategoria(r.categoria_id))}</span>${r.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}</span></td>
-        <td class="num positivo">${fmt(r.valor)}</td>
-        <td class="td-acoes">
-          <button class="btn btn-painel btn-pequeno" data-editar="${r.id}">Editar</button>
-          <button class="btn btn-perigo btn-pequeno" data-excluir="${r.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+      ${lista.length ? `<div class="mov2-lista">${gruposPorDia(lista).map(([dia, itens]) => `
+      <div class="mov2-grupo">
+        <div class="mov2-dia"><span>${rotuloDia(dia)}</span><span>${fmtData(dia)} · ${itens.length} lançamento${itens.length > 1 ? "s" : ""}</span></div>
+        ${itens.map((r) => `
+        <div class="mov2-item">
+          <span class="cat-selo rec" aria-hidden="true">${esc(inicialCategoria(r))}</span>
+          <div class="mov2-txt"><b>${esc(r.descricao)}</b>
+            <span class="mov2-meta"><span>${esc(nomeCategoria(r.categoria_id))}</span>${r.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}${r.observacoes ? `<span>${esc(r.observacoes)}</span>` : ""}</span></div>
+          <div class="mov2-lado"><span class="mov2-valor positivo">+ ${fmt(r.valor)}</span>
+            <span class="mov2-acoes">
+              <button class="btn-icone" data-editar="${r.id}" type="button" title="Editar receita" aria-label="Editar receita ${esc(r.descricao)}">${icone("lapis", 17)}</button>
+              <button class="btn-icone" data-excluir="${r.id}" type="button" title="Excluir receita" aria-label="Excluir receita ${esc(r.descricao)}">${icone("lixeira", 17)}</button>
+            </span></div>
+        </div>`).join("")}
+      </div>`).join("")}</div>`
       : (receitaFiltro.inicio || receitaFiltro.fim || receitaFiltro.categoria || receitaFiltro.busca)
         ? '<div class="vazio">Nenhuma receita encontrada com esses filtros.<br><button class="btn btn-painel btn-pequeno" id="rf-vazio-limpar" type="button">Limpar filtros</button></div>'
         : '<div class="vazio">Nenhuma receita por aqui ainda. Adicione a primeira no formulário acima — ela aparece neste histórico.</div>'}
@@ -1119,16 +1278,22 @@
         <option value="pendente" ${despesaFiltro.status === "pendente" ? "selected" : ""}>Pendentes</option></select></div>
       <button class="btn btn-painel btn-pequeno" id="df-limpar">Limpar filtros</button>
     </div>
-      ${lista.length ? `<div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Vencimento</th><th>Status</th><th class="num">Valor</th><th></th></tr></thead>
-      <tbody>${lista.map((x) => `<tr>
-        <td>${fmtData(x.data)}</td><td>${esc(x.descricao)} ${x.tipo === "fixa" ? '<span class="tag tag-tipo">fixa</span>' : ""}</td>
-        <td><span class="cel-badges"><span class="tag tag-cat">${esc(nomeCategoria(x.categoria_id))}</span>${x.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}</span></td><td>${fmtData(x.vencimento)}</td>
-        <td><span class="tag ${x.paga ? "tag-paga" : "tag-pendente"}">${x.paga ? "paga" : "pendente"}</span></td>
-        <td class="num negativo">${fmt(x.valor)}</td>
-        <td class="td-acoes">
-          <button class="btn btn-painel btn-pequeno" data-pagar="${x.id}">${x.paga ? "Marcar pendente" : "Marcar paga"}</button>
-          <button class="btn btn-painel btn-pequeno" data-editar="${x.id}">Editar</button>
-          <button class="btn btn-perigo btn-pequeno" data-excluir="${x.id}">Excluir</button></td></tr>`).join("")}</tbody></table></div>`
+      ${lista.length ? `<div class="mov2-lista">${gruposPorDia(lista).map(([dia, itens]) => `
+      <div class="mov2-grupo">
+        <div class="mov2-dia"><span>${rotuloDia(dia)}</span><span>${fmtData(dia)} · ${itens.length} lançamento${itens.length > 1 ? "s" : ""}</span></div>
+        ${itens.map((x) => `
+        <div class="mov2-item">
+          <span class="cat-selo des" aria-hidden="true">${esc(inicialCategoria(x))}</span>
+          <div class="mov2-txt"><b>${esc(x.descricao)}</b>
+            <span class="mov2-meta"><span>${esc(nomeCategoria(x.categoria_id))}</span><span class="tag ${x.paga ? "tag-paga" : "tag-pendente"}">${x.paga ? "paga" : "pendente"}</span>${x.tipo === "fixa" ? '<span class="tag tag-tipo">fixa</span>' : ""}${x.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}${x.vencimento ? `<span>vence ${fmtData(x.vencimento)}</span>` : ""}</span></div>
+          <div class="mov2-lado"><span class="mov2-valor negativo">− ${fmt(x.valor)}</span>
+            <span class="mov2-acoes">
+              <button class="btn-icone" data-pagar="${x.id}" type="button" title="${x.paga ? "Marcar como pendente" : "Marcar como paga"}" aria-label="${x.paga ? "Marcar como pendente" : "Marcar como paga"}: ${esc(x.descricao)}">${icone(x.paga ? "relogio" : "check", 17)}</button>
+              <button class="btn-icone" data-editar="${x.id}" type="button" title="Editar despesa" aria-label="Editar despesa ${esc(x.descricao)}">${icone("lapis", 17)}</button>
+              <button class="btn-icone" data-excluir="${x.id}" type="button" title="Excluir despesa" aria-label="Excluir despesa ${esc(x.descricao)}">${icone("lixeira", 17)}</button>
+            </span></div>
+        </div>`).join("")}
+      </div>`).join("")}</div>`
       : (despesaFiltro.categoria || despesaFiltro.status || despesaFiltro.busca)
         ? '<div class="vazio">Nenhuma despesa encontrada com esses filtros.<br><button class="btn btn-painel btn-pequeno" id="df-vazio-limpar" type="button">Limpar filtros</button></div>'
         : '<div class="vazio">Nenhuma despesa por aqui ainda. Adicione a primeira no formulário acima — ela aparece neste histórico.</div>'}
@@ -3489,6 +3654,9 @@
     montarBotFlutuante();
     const botFlut = $("#bot-flut");
     if (botFlut) botFlut.hidden = false;
+    // Ação rápida (+): visível em todas as páginas autenticadas.
+    const acaoFlut = $("#acao-flut");
+    if (acaoFlut) acaoFlut.hidden = false;
     renderHistoricoBot();
     navegar("dashboard");
   }
@@ -3516,6 +3684,42 @@
       const b = $(sel);
       if (b) b.addEventListener("click", alternarTema);
     });
+    // Menu recolhível: restaura a preferência (localStorage primeiro; a
+    // config remota, quando existe, é a palavra final — mesmo padrão do
+    // tema) e liga o botão da sidebar + o tooltip dos ícones.
+    let recSalvo = null;
+    try { recSalvo = localStorage.getItem("poupai_menu_recolhido"); } catch (e) { /* ok */ }
+    if (recSalvo !== null) aplicarMenuRecolhido(recSalvo === "1", false);
+    if (S.config && S.config.menu_recolhido != null) {
+      aplicarMenuRecolhido(S.config.menu_recolhido === "1", false);
+    }
+    const btnRecolher = $("#btn-recolher");
+    if (btnRecolher) btnRecolher.addEventListener("click", () => aplicarMenuRecolhido(!menuRecolhido));
+    const navLat = $("#nav-lateral");
+    if (navLat) {
+      navLat.addEventListener("mouseover", (ev) => {
+        const it = ev.target.closest ? ev.target.closest(".nav-item") : null;
+        if (it) mostrarNavDica(it);
+      });
+      navLat.addEventListener("mouseout", (ev) => {
+        if (ev.target.closest && ev.target.closest(".nav-item")) esconderNavDica();
+      });
+      navLat.addEventListener("click", esconderNavDica);
+    }
+    // Ação rápida (+): abre o menu; as opções abrem o modal de Nova
+    // movimentação já no tipo escolhido; clique fora fecha.
+    const fabBtn = $("#acao-fab");
+    if (fabBtn) {
+      fabBtn.addEventListener("click", (ev) => { ev.stopPropagation(); alternarFab(); });
+      const opRec = $("#acao-receita");
+      if (opRec) opRec.addEventListener("click", () => { fecharFab(); abrirNovaMovimentacao("receita"); });
+      const opDes = $("#acao-despesa");
+      if (opDes) opDes.addEventListener("click", () => { fecharFab(); abrirNovaMovimentacao("despesa"); });
+      document.addEventListener("click", (ev) => {
+        const caixa = $("#acao-flut");
+        if (caixa && !caixa.hidden && fabAberto && !caixa.contains(ev.target)) fecharFab();
+      });
+    }
     // Marca (sidebar no desktop, topbar no celular): clicar — ou
     // Enter/Espaço com o foco nela — volta ao Dashboard, a tela
     // principal da área logada (mesmo efeito do item do menu).
