@@ -41,6 +41,21 @@ colors:
   sidebar-v24-perigo: "#E05C65"
   fundo-receitas-claro: "#F8FAFC"
   borda-receitas-claro: "#E2E8F0"
+  app-v25-fundo: "#080F19"
+  app-v25-superficie: "#111E2D"
+  app-v25-superficie-2: "#142333"
+  app-v25-hover: "#172535"
+  app-v25-verde: "#20B486"
+  app-v25-positivo: "#39C99A"
+  app-v25-petroleo: "#16352F"
+  app-v25-primario: "#14684F"
+  app-v25-texto: "#F1F5F9"
+  app-v25-secundario: "#98A8BA"
+  app-v25-auxiliar: "#8293A7"
+  app-v25-borda: "#253140"
+  app-v25-negativo: "#E07880"
+  app-v25-alerta: "#C5A66E"
+  app-v25-info: "#739DBB"
 typography:
   display:
     fontFamily: "Inter, system-ui, sans-serif"
@@ -265,3 +280,105 @@ na seção anterior (larguras, atrasos de hover e ausência de fixação).
   navegação. Versão e assinatura só aparecem no estado expandido.
 - A PoupaBot flutuante, o botão +, o cálculo (`calc.js`), os dados
   (`store.js`), o bot (`bot.js`) e o restante do app **não mudaram**.
+
+## Atualização v25 — Dashboard como central financeira (brief do Lucas, 2026-12-09)
+
+Reformulação completa do Dashboard sobre os MESMOS cálculos do
+`calc.js` (a apresentação só filtra/agrupa antes de chamar o GranaCalc;
+`calc.js`, `store.js` e `bot.js` não mudaram — integridade conferida
+por hash e por baseline de valores antes/depois).
+
+- **Tokens de aplicação** (a identidade da sidebar v24 no app todo):
+  tema escuro — fundo `#080F19`, superfície `#111E2D`, secundária
+  `#142333`, hover `#172535`, verde `#20B486`, positivo `#39C99A`,
+  petróleo `#16352F`, primário `#14684F`, texto `#F1F5F9`, secundário
+  `#98A8BA`, auxiliar `#8293A7`, bordas `#253140`, negativo `#E07880`,
+  alerta `#C5A66E`, info `#739DBB`. Tema claro com equivalentes
+  (`--primario`, `--auxiliar`, `--alerta`, `--info`, `--superficie-hover`).
+  **Gradiente zero no CSS inteiro:** o botão primário e o FAB viraram
+  sólidos em `--primario`; `--grad-verde` e `--hero-fundo` aposentados.
+  Raio padrão `--raio` = 10px.
+- **Layout**: grade de 12 colunas (`.dash-grid` + `.dash-span*`),
+  conteúdo do Dashboard até ~1600px (`body.pg-dashboard .conteudo`;
+  as demais páginas seguem em 1280px). A expansão da sidebar continua
+  em overlay — nada no Dashboard se move.
+- **Cabeçalho institucional** (`.dash-topo`): "Visão geral", saudação
+  discreta com o nome real, data em pt-BR; à direita, privacidade
+  (olho), notificações (sino) e avatar com menu de perfil.
+- **Período**: Mês atual, Mês anterior, Últimos 3 meses, Últimos 6
+  meses, Ano atual e Personalizado (datas De/Até). Saldo total é
+  posição atual e **não** muda com o período. Comparações são contra o
+  período anterior equivalente, calculadas com os totais do calc; sem
+  base, o painel mostra **uma** nota discreta — percentual nunca é
+  inventado e nunca se divide por zero.
+- **Painel financeiro integrado** (`.painel-fin`): uma superfície só —
+  saldo em destaque (com o olho de visibilidade no cabeçalho) e
+  receitas/despesas/resultado do período separados por filetes, cada
+  um com a sua comparação (seta + % + diferença em R$, colorida pelo
+  significado: despesa subindo é negativo).
+- **Evolução financeira**: baldes do período (dia ≤31 dias, semana
+  ≤120, mês além) somados pelo calc — a soma dos baldes é o total do
+  período. Linha/Barras por controle segmentado; séries Receitas,
+  Despesas, Resultado e Saldo acumulado com legenda clicável;
+  interpolação **monotônica** (Fritsch–Carlson) no lugar do
+  Catmull-Rom — a curva não inventa valores; tooltip em R$ com data;
+  alternativa tabular acessível ("Ver dados do gráfico em tabela").
+  O antigo painel separado de "Evolução do patrimônio" foi absorvido
+  pela série Saldo acumulado.
+- **Categorias**: donut com o total no centro + ranking ordenado
+  (nome, valor, %, barra proporcional) com "ver todas", categoria
+  "Sem categoria" sempre visível com a sua participação; clique leva
+  a Despesas.
+- **Saúde financeira** (substitui o painel de Insights): indicadores
+  com as fórmulas do brief — comprometimento = despesas/receitas do
+  período ×100; receita não comprometida = (receitas−despesas)/
+  receitas ×100; participação das despesas recorrentes; progresso das
+  metas. Sem receita no período, o indicador mostra "Indisponível".
+  **Não existe score 0–100.** Insights por regras determinísticas
+  (vencidas, despesas > receitas, variação ≥10%, categoria dominante
+  ≥40%, sem categoria, meta ≥90%/concluída), classificados
+  Informativo/Atenção/Prioridade com rótulo textual e ação para a
+  página correspondente.
+- **Cartões**: faixa com faturas estimadas do mês, limite usado e
+  disponível (com o lembrete "não entra no saldo — é crédito") e, por
+  cartão, fatura do mês, fechamento/vencimento, barra e % de uso —
+  os mesmos cálculos da página de Cartões. A "fatura estimada do mês"
+  mantém a regra pré-existente: parcelas de compras feitas no mês
+  corrente.
+- **Contas a pagar e receber**: despesas pendentes vencidas e dos
+  próximos 30 dias (`contasAVencer`) + faturas de cartão com
+  vencimento no horizonte, ordenadas por data, com situação
+  Vencida/Pendente; clique abre o registro. Nada é marcado como pago.
+- **Últimas movimentações**: tabela do período (data, descrição,
+  categoria, situação, valor tabular à direita), busca com debounce
+  de 250ms, filtro Todas/Receitas/Despesas, "mostrar mais"
+  progressivo (8 em 8) e clique na linha abrindo a página da
+  movimentação. Editar/excluir continuam nas páginas de origem.
+- **Privacidade global**: o olho alterna a máscara `R$ ••••••` em
+  TODOS os valores renderizados via `fmt()` (o painel, os módulos,
+  os tooltips e as demais páginas), incluindo eixos/tooltips do
+  gráfico. Preferência no navegador (`poupai_privacidade_v1`). É
+  proteção visual contra exposição casual — não é criptografia e não
+  altera dados nem cálculos.
+- **Notificações**: sino com contador; itens derivados só de eventos
+  reais (despesa vencida, vencimento em ≤3 dias, fatura vencendo em
+  ≤5 dias, meta concluída, fatura do mês não importada). **Limitação
+  documentada:** não há backend de notificações — os itens são
+  recalculados a cada render a partir dos dados atuais e o estado
+  "lida" vive no navegador (`poupai_notif_lidas_v1_<conta>`); trocar
+  de aparelho/navegador zera as lidas. Nada de push/e-mail/WhatsApp.
+- **Personalização**: botão "Personalizar dashboard" abre modal com
+  interruptores dos módulos opcionais reais (evolução, categorias,
+  saúde, cartões, vencimentos, metas, movimentações), restaurar
+  padrão e salvar por usuário nas configurações existentes
+  (`saveConfig("dash_modulos")` — sem tabela nova). Cabeçalho,
+  período e painel financeiro são estruturais. Sem arrastar e soltar.
+- **Não implementado (sem suporte real no produto)**: Transferência e
+  módulo de Contas/Carteiras (o Poupaí tem saldo único — as ações
+  rápidas são Nova receita e Nova despesa, reusando o modal/FAB
+  existentes) e Orçamentos (não há funcionalidade de orçamento no
+  app; nada foi criado como enfeite).
+- **Estados**: skeleton discreto enquanto não há dados carregados;
+  cada módulo renderiza sob guarda — uma falha mostra "tentar
+  novamente" naquele módulo, sem derrubar o Dashboard; estados
+  vazios específicos por módulo.

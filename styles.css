@@ -1,10 +1,14 @@
 /* ==========================================================================
-   Poupaí v22 — fintech premium (redesign completo do frontend)
-   Verde-esmeralda de destaque · azul-marinho profundo no tema escuro ·
-   branco no tema claro. Premium e minimalista: bordas discretas, sombras
-   SUAVES, gradientes SUTIS (só no botão primário, no FAB e no painel do
-   saldo), tipografia de sistema (PWA offline, sem fonte externa).
-   Tema escuro é o padrão inicial; claro via :root sem [data-tema="escuro"].
+   Poupaí — fintech premium. Histórico das passadas: v22 (redesign
+   completo), v24 (sidebar premium com tokens --sb-*) e v25 (Dashboard
+   como central financeira, tokens de aplicação da MESMA identidade da
+   sidebar). Estado atual: cores SÓLIDAS em todo o app — o botão
+   primário e o FAB usam o verde institucional sólido #14684F e o
+   painel do saldo virou o painel financeiro integrado, sem gradiente
+   nenhum (os tokens --grad-verde/--hero-fundo foram aposentados).
+   Sombras suaves e curtas; tipografia de sistema (PWA offline, sem
+   fonte externa). Tema escuro é o padrão inicial; claro via :root
+   sem [data-tema="escuro"].
    Regra de ouro do produto: menos elementos, mais qualidade.
    ========================================================================== */
 :root{
@@ -26,6 +30,13 @@
   --aviso-fundo:#FBF3D9; --aviso-texto:#7A5B12;
   --input-fundo:#FFFFFF; --trilho:#E2E8F0; --barra-cat:#10344A;
   --grafico-grade:#E2E8F0;
+  /* Tokens de aplicação v25 (redesign do Dashboard — mesma identidade da
+     sidebar v24): botão primário sólido, texto auxiliar, alerta e info
+     fechados, hover de superfície. Equivalentes do tema escuro abaixo. */
+  --primario:#14684F; --primario-hover:#0F5741;
+  --auxiliar:#64798E; --superficie-hover:#EDF1F5;
+  --alerta:#8A6D2F; --alerta-fundo:#F7EFDB;
+  --info:#3E6E8E; --info-fundo:#E8F0F5;
   /* Sidebar premium v24: tokens centralizados do menu lateral (brief do
      Lucas — estética bancária, cores sólidas, sem gradiente/neon/glow).
      A sidebar é uma superfície ESCURA nos dois temas (como num app de
@@ -47,16 +58,8 @@
   /* Elevação discreta do redesign v22: hairline + sombra suave e curta
      nos painéis (nada de sombra espalhada de template); elevação real
      (modais, menus flutuantes) usa --sombra-modal. */
-  --raio:12px; --sombra:0 1px 2px rgba(11,23,40,.05),0 10px 28px -14px rgba(11,23,40,.16);
-  /* Gradiente sutil do botão primário e do FAB: dois degraus vizinhos do
-     verde de ação — presença de fintech sem virar enfeite. */
-  --grad-verde:linear-gradient(180deg,var(--verde-acao),var(--verde-acao-hover));
+  --raio:10px; --sombra:0 1px 2px rgba(11,23,40,.05),0 10px 28px -14px rgba(11,23,40,.16);
   --sombra-fab:0 10px 24px -8px rgba(9,80,55,.5);
-  /* Painel do saldo (Dashboard): branco que respira para um verde quase
-     invisível, com um halo esmeralda contido no canto — o único fundo
-     com gradiente do app. */
-  --hero-fundo:radial-gradient(640px 220px at 88% -30%,rgba(21,155,104,.10),transparent 62%),
-    linear-gradient(135deg,#FFFFFF 0%,#EFF7F2 100%);
   /* Escala de espaçamento do layout: um único intervalo entre seções,
      um respiro dentro dos grupos (campos, zonas do chat) e a largura
      interna padrão do painel. Nada de valores soltos fora desta escala. */
@@ -65,33 +68,32 @@
 }
 :root[data-tema="escuro"]{
   color-scheme:dark;
-  /* Escala da referência visual global: fundo profundo #050D19, sidebar
-     quase-preta #040B14, superfícies em degraus de azul escuro (#0B1B2E
-     e #0A1828), bordas #12263D e esmeralda #10B981. Sem neon: texto e
-     variação usam degraus fechados (#4CC38A / #DE6B62), medidos sobre
-     a superfície escura. */
-  --fundo:#050D19; --superficie:#0B1B2E; --superficie-2:#0A1828;
-  --borda:#12263D; --borda-forte:#1E3A56;
-  --texto:#F2F7FA; --suave:#8CA3B8;
-  --verde:#10B981; --verde-claro:#4CC38A;
-  --verde-texto:#4CC38A;
-  --positivo:#4CC38A; --negativo:#DE6B62;
-  --perigo:#DE6B62; --perigo-suave:rgba(222,107,98,.14); --ok-suave:rgba(16,185,129,.14);
-  --erro-ponto:#DE6B62;
-  --aviso-fundo:#3A2F10; --aviso-texto:#E8CF8A;
-  --input-fundo:#071526; --trilho:#12263D; --barra-cat:#5B8DB8;
-  --grafico-grade:#10233A;
+  /* Escala v25 (redesign do Dashboard): a MESMA identidade da sidebar
+     v24 aplicada ao app inteiro — fundo #080F19, superfícies #111E2D /
+     #142333, hover #172535, verde institucional #20B486, positivo
+     #39C99A, bordas #253140, negativo #E07880, alerta #C5A66E e info
+     #739DBB. Cores sólidas e fechadas, sem neon. */
+  --fundo:#080F19; --superficie:#111E2D; --superficie-2:#142333;
+  --borda:#253140; --borda-forte:#31435A;
+  --texto:#F1F5F9; --suave:#98A8BA; --auxiliar:#8293A7;
+  --verde:#20B486; --verde-claro:#39C99A;
+  --verde-texto:#39C99A;
+  --positivo:#39C99A; --negativo:#E07880;
+  --perigo:#E07880; --perigo-suave:rgba(224,120,128,.14); --ok-suave:rgba(32,180,134,.13);
+  --erro-ponto:#E07880;
+  --aviso-fundo:rgba(197,166,110,.13); --aviso-texto:#C5A66E;
+  --alerta:#C5A66E; --alerta-fundo:rgba(197,166,110,.13);
+  --info:#739DBB; --info-fundo:rgba(115,157,187,.13);
+  --superficie-hover:#172535;
+  --input-fundo:#0C1725; --trilho:#253140; --barra-cat:#739DBB;
+  --grafico-grade:#1C2B3F;
   --sidebar-fundo:var(--sb-fundo); /* v24: a sidebar usa os tokens --sb-* (ver :root) */
   /* Ativo da navegação no tema escuro: degraus claros do esmeralda
      (o fundo translúcido é o mesmo — a sidebar é escura nos dois temas). */
-  --nav-ativa-texto:#4CC38A; --nav-ativa-linha:#10B981;
-  /* Elevação e hero no escuro: sombra mais funda e curta; o painel do
-     saldo ganha o marinho em dois degraus com o mesmo halo esmeralda
-     contido do tema claro. */
-  --sombra:0 1px 2px rgba(0,0,0,.4),0 14px 34px -16px rgba(0,0,0,.55);
+  --nav-ativa-texto:#39C99A; --nav-ativa-linha:#20B486;
+  /* Elevação no escuro: sombra funda e curta, sem cor. */
+  --sombra:0 1px 2px rgba(0,0,0,.35),0 10px 24px -14px rgba(0,0,0,.5);
   --sombra-fab:0 10px 24px -8px rgba(0,0,0,.6);
-  --hero-fundo:radial-gradient(640px 220px at 88% -30%,rgba(16,185,129,.15),transparent 62%),
-    linear-gradient(135deg,#0C2138 0%,#081830 58%,#071526 100%);
 }
 /* Tela de Receitas no tema claro: precisão de tokens desta superfície —
    fundo slate #F8FAFC e bordas #E2E8F0, via classe de página aplicada
@@ -296,10 +298,10 @@ body.nav-expandida .nav-grupo-rotulo{display:block}
   padding:.58rem 1.05rem;font-weight:600;font-size:.92rem;text-decoration:none;
   transition:background .15s ease,border-color .15s ease,color .15s ease,filter .15s ease;background:none;color:var(--texto)}
 .btn:active{transform:translateY(1px)}
-/* Primário: gradiente sutil entre os dois degraus do verde de ação +
-   sombra curta da mesma família — o botão "de banco" do sistema. */
-.btn-verde{background:var(--grad-verde);color:#fff;box-shadow:0 6px 16px -8px rgba(9,80,55,.55)}
-.btn-verde:hover{filter:brightness(1.07)}
+/* Primário v25: verde institucional ESCURO e sólido (#14684F) — sem
+   gradiente, sem sombra colorida. É o botão "de banco" do sistema. */
+.btn-verde{background:var(--primario);color:#fff}
+.btn-verde:hover{background:var(--primario-hover)}
 .btn-contorno{background:transparent;color:var(--texto);border-color:var(--borda-forte)}
 .btn-contorno:hover{border-color:var(--suave)}
 .btn-painel{background:var(--superficie);color:var(--texto);border-color:var(--borda)}
@@ -410,58 +412,78 @@ body.nav-expandida .nav-grupo-rotulo{display:block}
 .ponto-des{fill:var(--suave)}
 .svg-eixo{fill:var(--suave);font-size:11.5px;text-anchor:end}
 
-/* ---------- Cabeçalho do dashboard ---------- */
-.dash-cab{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:var(--esp-secao)}
-/* Resumo de metas no dashboard: linhas com ritmo próprio, sem sobra no fim. */
+/* Resumo de cartões/metas no dashboard: linhas com ritmo próprio,
+   sem sobra no fim. (O antigo cabeçalho .dash-cab saiu na v25 — quem
+   manda agora é o .dash-topo institucional.) */
 .meta-resumo{margin-bottom:1rem}
 .meta-resumo:last-child{margin-bottom:0}
 .meta-topo{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 .meta-topo span{color:var(--suave)}
 .meta-resumo .progresso{margin-top:.45rem}
-.dash-cab h2{font-size:var(--fs-titulo);font-weight:700;letter-spacing:-.01em}
-.dash-cab .data{color:var(--suave);font-size:.9rem;margin-top:.15rem;text-transform:capitalize}
-.dash-acoes{display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap}
-.dash-acoes .campo{min-width:170px}
-.dash-sub{color:var(--suave);font-size:.98rem;margin-top:.2rem}
-.dash-cab .data{margin-top:.1rem}
 
-/* ---------- Saldo em destaque (Dashboard v22) ---------- */
-/* O saldo total é O elemento principal da página: painel próprio com o
-   gradiente contido do token --hero-fundo, valor em 2.5rem e, abaixo de
-   uma hairline, os três indicadores do período em colunas discretas. */
-.saldo-hero{border:1px solid var(--borda);border-radius:16px;background:var(--hero-fundo);
-  box-shadow:var(--sombra);padding:1.5rem 1.6rem 1.35rem;margin-bottom:var(--esp-secao)}
-.saldo-hero .rotulo{color:var(--suave);font-size:.76rem;font-weight:600;
-  text-transform:uppercase;letter-spacing:.06em}
-.saldo-valor{font-size:2.5rem;font-weight:800;letter-spacing:-.02em;line-height:1.12;
-  margin-top:.35rem;font-variant-numeric:tabular-nums}
-.saldo-var{margin-top:.4rem;font-size:.88rem;color:var(--suave)}
-.saldo-inds{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;
-  margin-top:1.3rem;padding-top:1.15rem;border-top:1px solid var(--borda)}
-.saldo-ind{min-width:0}
-.saldo-ind .rotulo{color:var(--suave);font-size:.72rem;font-weight:600;
-  text-transform:uppercase;letter-spacing:.06em}
-.saldo-ind .valor{font-size:1.18rem;font-weight:700;margin-top:.25rem;
+/* ---------- Painel financeiro integrado (Dashboard v25) ---------- */
+/* UMA superfície só: saldo total em destaque à esquerda e, separados
+   por filetes verticais, receitas / despesas / resultado do período —
+   nada de cards soltos. Fundo sólido de superfície, sem gradiente. */
+.painel-fin{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--raio);
+  box-shadow:var(--sombra);padding:1.35rem 1.5rem;margin-bottom:var(--esp-secao);
+  display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:0}
+.painel-fin .rotulo{color:var(--suave);font-size:.74rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:.45rem}
+.painel-fin .rotulo svg{color:var(--suave);flex:0 0 auto}
+.fin-saldo{padding-right:1.4rem;min-width:0}
+.fin-saldo .valor{font-size:2.35rem;font-weight:800;letter-spacing:-.02em;line-height:1.15;
+  margin-top:.35rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fin-ind{padding:0 1.2rem;border-left:1px solid var(--borda);min-width:0}
+.fin-ind .valor{font-size:1.3rem;font-weight:700;margin-top:.35rem;
   font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
-.saldo-ind .extra{font-size:.8rem;margin-top:.2rem;color:var(--suave)}
-@media(max-width:640px){
-  .saldo-hero{padding:1.25rem 1.15rem 1.1rem}
-  .saldo-valor{font-size:2.05rem}
-  .saldo-inds{gap:.7rem}
-  .saldo-ind .valor{font-size:1rem}
+.fin-comp{font-size:.8rem;margin-top:.3rem;color:var(--suave);line-height:1.45}
+.fin-comp b{font-weight:600}
+.fin-nota{grid-column:1 / -1;margin-top:1rem;padding-top:.8rem;border-top:1px solid var(--borda);
+  font-size:.8rem;color:var(--auxiliar)}
+@media(max-width:1020px){
+  .painel-fin{grid-template-columns:1fr 1fr}
+  .fin-saldo{grid-column:1 / -1;padding-right:0;padding-bottom:1rem}
+  .fin-ind{padding:.9rem 1rem 0 0;border-left:none;border-top:1px solid var(--borda)}
+  .fin-ind + .fin-ind{padding-left:1rem}
+}
+@media(max-width:560px){
+  .painel-fin{grid-template-columns:1fr;padding:1.15rem 1.1rem}
+  .fin-saldo .valor{font-size:1.9rem}
+  .fin-ind{padding:.85rem 0 0}
+  .fin-ind + .fin-ind{padding-left:0}
 }
 
-/* ---------- Insights (Dashboard): só cálculo real ---------- */
-/* Linhas curtas derivadas dos dados do próprio usuário (maior categoria,
-   variação contra o mês anterior, meta mais avançada) — sem texto
-   decorativo: se não há base de cálculo, a linha não existe. */
+/* ---------- Saúde financeira (Dashboard v25) ---------- */
+/* Indicadores calculados (comprometimento, receita livre, recorrentes,
+   vencimentos) numa faixa com filetes + insights por regras
+   determinísticas, classificados por nível com RÓTULO textual — a cor
+   nunca é o único sinal. Sem base de cálculo, o indicador mostra
+   "indisponível" em vez de um número inventado. */
+.saude-inds{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:.4rem}
+.saude-ind{padding:.15rem 1.1rem .8rem;min-width:0}
+.saude-ind:first-child{padding-left:0}
+.saude-ind + .saude-ind{border-left:1px solid var(--borda)}
+.saude-ind .rotulo{color:var(--suave);font-size:.72rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:.06em}
+.saude-ind .valor{font-size:1.22rem;font-weight:700;margin-top:.25rem;font-variant-numeric:tabular-nums}
+.saude-ind .extra{font-size:.78rem;color:var(--auxiliar);margin-top:.2rem;line-height:1.4}
+@media(max-width:900px){.saude-inds{grid-template-columns:1fr 1fr}
+  .saude-ind{padding-left:0}.saude-ind + .saude-ind{border-left:none}
+  .saude-ind:nth-child(even){padding-left:1rem;border-left:1px solid var(--borda)}}
 .insights{display:grid}
-.insight{display:flex;gap:.7rem;align-items:flex-start;padding:.6rem 0;border-bottom:1px solid var(--borda)}
-.insight:first-child{padding-top:0}
+.insight{display:flex;gap:.7rem;align-items:flex-start;padding:.62rem 0;border-bottom:1px solid var(--borda)}
+.insight:first-child{padding-top:.2rem}
 .insight:last-child{border-bottom:none;padding-bottom:0}
-.insight-ic{color:var(--verde);display:flex;flex:0 0 auto;padding-top:.12rem}
-.insight p{font-size:.93rem;line-height:1.5}
+.insight-ic{color:var(--suave);display:flex;flex:0 0 auto;padding-top:.12rem}
+.insight p{font-size:.9rem;line-height:1.5;flex:1;min-width:0}
 .insight p b{font-weight:700}
+.insight .btn-link{flex:0 0 auto;padding-top:.15rem}
+.tag-nivel{flex:0 0 auto;font-size:.7rem;font-weight:700;letter-spacing:.04em;
+  text-transform:uppercase;padding:.16rem .5rem;border-radius:6px;margin-top:.1rem}
+.tag-nivel.info{background:var(--info-fundo);color:var(--info)}
+.tag-nivel.atencao{background:var(--alerta-fundo);color:var(--alerta)}
+.tag-nivel.prioridade{background:var(--perigo-suave);color:var(--negativo)}
 
 /* ---------- Movimentações em lista (Receitas e Despesas v22) ---------- */
 /* Substitui a tabela do histórico: grupos por dia, selo da categoria com
@@ -498,7 +520,7 @@ body.nav-expandida .nav-grupo-rotulo{display:block}
   flex-direction:column;align-items:flex-end;gap:.6rem}
 #app[hidden] .acao-flut{display:none !important}
 .acao-fab{width:52px;height:52px;flex:0 0 auto;border-radius:50%;border:none;
-  background:var(--grad-verde);color:#fff;cursor:pointer;
+  background:var(--primario);color:#fff;cursor:pointer;
   display:flex;align-items:center;justify-content:center;
   box-shadow:var(--sombra-fab);
   transition:transform .18s ease,filter .15s ease}
@@ -522,11 +544,28 @@ body.nav-expandida .nav-grupo-rotulo{display:block}
    cards de KPI da referência visual (selo tonal circular, sparkline,
    raio 16px) foram aposentados na passada anti-template — o Dashboard
    voltou a falar a língua do extrato impresso, sem exceção. */
-/* Linha evolução (2fr) + donut (1fr) da referência. */
-.grid-evo{display:grid;grid-template-columns:2fr 1fr;gap:var(--esp-secao);
+/* Grade de 12 colunas do Dashboard v25: cada módulo ocupa o seu span
+   e, ao ocultar um módulo na personalização, os demais sobem sem
+   deixar buracos (a grade é densa por padrão de fluxo do grid). */
+.dash-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--esp-secao);
   margin-bottom:var(--esp-secao)}
-.grid-evo .painel{margin-bottom:0}
-@media(max-width:900px){.grid-evo{grid-template-columns:1fr}}
+.dash-grid .painel{margin-bottom:0;min-width:0}
+.dash-span12{grid-column:span 12}.dash-span8{grid-column:span 8}
+.dash-span7{grid-column:span 7}.dash-span6{grid-column:span 6}
+.dash-span5{grid-column:span 5}.dash-span4{grid-column:span 4}
+@media(max-width:1100px){
+  .dash-span8,.dash-span7,.dash-span5,.dash-span4{grid-column:span 12}
+  .dash-span6{grid-column:span 6}
+}
+@media(max-width:760px){.dash-span6{grid-column:span 12}}
+/* O Dashboard aproveita a largura (máx. ~1600px); as demais páginas
+   seguem no contêiner de 1280px de sempre. */
+@media(min-width:861px){
+  body.pg-dashboard .conteudo{max-width:1600px;padding:1.6rem 2rem 3rem}
+}
+@media(max-width:860px){
+  body.pg-dashboard .conteudo{padding:1.1rem .95rem 5.5rem}
+}
 /* Cabeçalho de painel com ação à direita e título com ícone esmeralda. */
 .painel-cab{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.9rem}
 .painel-cab h3{margin-bottom:0}
@@ -585,6 +624,140 @@ body.nav-expandida .nav-grupo-rotulo{display:block}
 .perfil-cab .avatar-iniciais{background:var(--superficie-2);color:var(--suave)}
 .perfil-txt b{display:block;font-size:1rem}
 .perfil-txt span{color:var(--suave);font-size:.85rem}
+
+/* ---------- Cabeçalho institucional do Dashboard (v25) ---------- */
+/* Esquerda: título "Visão geral" + saudação discreta + data. Direita:
+   privacidade (olho), notificações (sino com contador) e avatar com
+   menu de perfil — sem repetir as ações da sidebar. */
+.dash-topo{display:flex;justify-content:space-between;align-items:flex-start;
+  gap:1rem;flex-wrap:wrap;margin-bottom:1.1rem;padding-bottom:1rem;
+  border-bottom:1px solid var(--borda)}
+.dash-topo h2{font-size:1.65rem;font-weight:700;letter-spacing:-.01em}
+.dash-saudacao{color:var(--texto);font-size:.95rem;margin-top:.2rem}
+.dash-topo .data{color:var(--suave);font-size:.86rem;margin-top:.1rem;text-transform:capitalize}
+.dash-topo-dir{display:flex;align-items:center;gap:.45rem;position:relative}
+.btn-topo{position:relative;display:inline-flex;align-items:center;justify-content:center;
+  width:40px;height:40px;border-radius:8px;border:1px solid var(--borda);
+  background:var(--superficie);color:var(--suave);
+  transition:background .15s ease,color .15s ease,border-color .15s ease}
+.btn-topo:hover{background:var(--superficie-hover);color:var(--texto)}
+.btn-topo[aria-pressed="true"]{color:var(--verde-texto);border-color:var(--verde)}
+.notif-badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;
+  border-radius:99px;background:var(--perigo);color:#fff;font-size:.66rem;font-weight:700;
+  display:flex;align-items:center;justify-content:center;padding:0 4px;line-height:1}
+.avatar-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;
+  border-radius:50%;border:1px solid var(--borda);background:var(--sb-ativa-fundo, #16352F);
+  color:var(--sb-verde-destaque, #39C99A);font-weight:700;font-size:.82rem;cursor:pointer}
+.avatar-btn:hover{border-color:var(--verde)}
+/* Menus suspensos do cabeçalho (notificações e perfil): painel sólido
+   com borda, sem vidro nem sombra colorida. */
+.menu-suspenso{position:absolute;top:calc(100% + 8px);right:0;z-index:240;width:min(360px,calc(100vw - 24px));
+  background:var(--superficie);border:1px solid var(--borda);border-radius:10px;
+  box-shadow:var(--sombra-modal);padding:.5rem;text-align:left}
+.menu-suspenso .ms-cab{display:flex;justify-content:space-between;align-items:center;
+  padding:.35rem .5rem .55rem;border-bottom:1px solid var(--borda);margin-bottom:.4rem}
+.menu-suspenso .ms-cab b{font-size:.9rem}
+.notif-item{display:flex;gap:.6rem;width:100%;text-align:left;background:none;border:none;
+  padding:.55rem .5rem;border-radius:8px;color:var(--texto);align-items:flex-start;cursor:pointer}
+.notif-item:hover{background:var(--superficie-hover)}
+.notif-item .n-txt{flex:1;min-width:0}
+.notif-item .n-txt b{display:block;font-size:.86rem;font-weight:600}
+.notif-item .n-txt span{font-size:.8rem;color:var(--suave);line-height:1.4;display:block}
+.notif-item.nao-lida .n-txt b::after{content:"";display:inline-block;width:7px;height:7px;
+  border-radius:50%;background:var(--verde);margin-left:.45rem;vertical-align:2px}
+.perfil-item{display:flex;width:100%;align-items:center;gap:.55rem;background:none;border:none;
+  padding:.55rem .5rem;border-radius:8px;color:var(--texto);font-size:.9rem;cursor:pointer;text-align:left}
+.perfil-item:hover{background:var(--superficie-hover)}
+.perfil-cab-menu{padding:.45rem .5rem .6rem;border-bottom:1px solid var(--borda);margin-bottom:.4rem}
+.perfil-cab-menu b{display:block;font-size:.92rem}
+.perfil-cab-menu span{font-size:.8rem;color:var(--suave)}
+
+/* ---------- Barra de período e ações rápidas (v25) ---------- */
+.dash-barra{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;
+  flex-wrap:wrap;margin-bottom:var(--esp-secao)}
+.dash-periodo{display:flex;align-items:flex-end;gap:.6rem;flex-wrap:wrap}
+.dash-periodo .campo{min-width:180px}
+.dash-periodo .campo-data{min-width:150px}
+.dash-acoes-rapidas{display:flex;gap:.55rem;flex-wrap:wrap}
+.erro-periodo{width:100%;color:var(--negativo);font-size:.85rem;margin-top:.35rem}
+
+/* ---------- Gráfico do Dashboard (v25) ---------- */
+/* Controle segmentado compacto + legenda clicável de séries. A série
+   desligada sai do gráfico E da tabela acessível. */
+.seg-ctrl{display:inline-flex;background:var(--superficie-2);border:1px solid var(--borda);
+  border-radius:8px;padding:2px;gap:2px}
+.seg-ctrl button{background:none;border:none;border-radius:6px;padding:.34rem .7rem;
+  font-weight:600;font-size:.8rem;color:var(--suave);cursor:pointer}
+.seg-ctrl button.ativo{background:var(--superficie);color:var(--texto);box-shadow:var(--sombra)}
+.series-toggles{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.7rem}
+.dash-graf-ctrls{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.mov-tabela tbody tr{cursor:pointer}
+.serie-toggle{display:inline-flex;align-items:center;gap:.4rem;background:none;
+  border:1px solid var(--borda);border-radius:99px;padding:.28rem .65rem;
+  font-size:.78rem;font-weight:600;color:var(--texto);cursor:pointer}
+.serie-toggle .leg-cor{width:9px;height:9px}
+.serie-toggle.desligada{opacity:.45}
+.serie-toggle.desligada .st-nome{text-decoration:line-through}
+.linha-res{stroke:var(--info);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ponto-res{fill:var(--info)}
+.linha-saldo{stroke:var(--verde);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ponto-saldo{fill:var(--verde)}
+.svg-zero{stroke:var(--borda-forte);stroke-width:1}
+.dash-tabela-alt{margin-top:.7rem}
+.dash-tabela-alt summary{cursor:pointer;color:var(--verde-texto);font-weight:600;font-size:.83rem}
+.dash-tabela-alt .tabela-wrap{margin-top:.6rem}
+
+/* ---------- Ranking de categorias (v25) ---------- */
+.cat-rank{display:grid;margin-top:1rem;border-top:1px solid var(--borda)}
+.cat-rank-item{display:flex;align-items:center;gap:.7rem;width:100%;background:none;border:none;
+  border-bottom:1px solid var(--borda);padding:.6rem .2rem;color:var(--texto);
+  text-align:left;cursor:pointer;font-size:.9rem}
+.cat-rank-item:hover{background:var(--superficie-hover)}
+.cat-rank-item:last-child{border-bottom:none}
+.cat-rank-nome{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-rank-barra{flex:0 0 110px;height:5px;background:var(--trilho);border-radius:99px;overflow:hidden}
+.cat-rank-barra>div{height:100%;border-radius:99px}
+.cat-rank-valor{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cat-rank-pct{color:var(--suave);font-size:.82rem;font-variant-numeric:tabular-nums;
+  min-width:52px;text-align:right}
+@media(max-width:560px){.cat-rank-barra{display:none}}
+
+/* ---------- Vencimentos (v25) ---------- */
+.venc-lista{display:grid}
+.venc-item{display:flex;align-items:center;gap:.75rem;width:100%;background:none;border:none;
+  padding:.6rem .2rem;border-bottom:1px solid var(--borda);color:var(--texto);
+  text-align:left;cursor:pointer}
+.venc-item:last-child{border-bottom:none;padding-bottom:0}
+.venc-item:first-child{padding-top:0}
+.venc-item:hover .venc-desc{text-decoration:underline;text-underline-offset:3px}
+.venc-desc{flex:1;min-width:0}
+.venc-desc b{display:block;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.venc-desc span{font-size:.79rem;color:var(--suave)}
+.venc-valor{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag-vencida{background:var(--perigo-suave);color:var(--negativo)}
+.tag-pendente-v{background:var(--alerta-fundo);color:var(--alerta)}
+.tag-paga-v{background:var(--ok-suave);color:var(--positivo)}
+
+/* ---------- Movimentações do Dashboard (v25) ---------- */
+.mov-ferramentas{display:flex;gap:.55rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:.8rem}
+.mov-ferramentas .campo-busca{flex:1;min-width:170px}
+.mov-tabela td .mov-situacao{font-size:.78rem}
+@media(max-width:640px){.mov-tabela .col-cat{display:none}}
+
+/* ---------- Skeleton e erro por módulo (v25) ---------- */
+.skel-linha{height:14px;border-radius:5px;background:var(--superficie-2);margin:.55rem 0}
+.skel-linha.curta{width:55%}.skel-linha.media{width:78%}
+.modulo-erro{border:1px dashed var(--borda-forte);border-radius:var(--raio);
+  padding:1.1rem 1rem;text-align:center;color:var(--suave);font-size:.9rem;
+  background:var(--superficie-2)}
+.modulo-erro .btn{margin-top:.7rem}
+
+/* ---------- Personalização do Dashboard (v25) ---------- */
+.pers-item{display:flex;align-items:center;gap:.7rem;padding:.65rem .2rem;
+  border-bottom:1px solid var(--borda);cursor:pointer;font-size:.93rem}
+.pers-item:last-child{border-bottom:none}
+.pers-item input{width:17px;height:17px;accent-color:var(--primario);flex:0 0 auto}
+.pers-item span{flex:1}
 
 /* ---------- Tabelas / listas ---------- */
 .tabela-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
