@@ -137,11 +137,16 @@
   }
 
   // ---- Cartões (espelho de db.py) ----
-  const totalComprasCartao = (dados, cartaoId) =>
-    soma(dados.compras_cartao.filter((c) => c.cartao_id === cartaoId), "valor_total");
+  // excluirIds (opcional): conjunto de ids de compras que NÃO contam no
+  // usado — o app passa os ids das compras de faturas já pagas, para o
+  // limite ser liberado pelo pagamento. Sem o conjunto, o cálculo é o de
+  // sempre: todas as compras do cartão contam.
+  const totalComprasCartao = (dados, cartaoId, excluirIds) =>
+    soma(dados.compras_cartao.filter((c) => c.cartao_id === cartaoId &&
+      !(excluirIds && excluirIds.has(String(c.id)))), "valor_total");
 
-  function limiteDisponivel(dados, cartao) {
-    return round2(Number(cartao.limite_total) - totalComprasCartao(dados, cartao.id));
+  function limiteDisponivel(dados, cartao, excluirIds) {
+    return round2(Number(cartao.limite_total) - totalComprasCartao(dados, cartao.id, excluirIds));
   }
 
   // ---- Metas (espelho de calculos.py: progresso + previsão por ritmo) ----
