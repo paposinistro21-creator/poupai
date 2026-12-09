@@ -15,7 +15,18 @@
   const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const fmt = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // ---------------- Modo privacidade (v25) ----------------
+  // Olho do cabeçalho do Dashboard: mascara TODOS os valores monetários
+  // renderizados via fmt() no app inteiro (painel, listas, cartões,
+  // metas, insights, tooltips de gráfico). É proteção VISUAL contra
+  // exposição casual — não altera dado nenhum, não é criptografia.
+  // A preferência vive no navegador (localStorage), como a do tema.
+  let privacidadeValores = false;
+  try { privacidadeValores = localStorage.getItem("poupai_privacidade_v1") === "1"; } catch (e) { /* ok */ }
+  const MASCARA_VALOR = "R$ ••••••";
+  const fmt = (v) => privacidadeValores
+    ? MASCARA_VALOR
+    : Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const fmtData = (iso) => { if (!iso) return "—"; const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
   const hojeISO = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD local
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
@@ -103,6 +114,11 @@
     maleta: '<rect x="2.5" y="7.5" width="19" height="13" rx="2.5"/><path d="M8.5 7.5V6A3.5 3.5 0 0 1 12 2.5h0A3.5 3.5 0 0 1 15.5 6v1.5"/><path d="M2.5 12.5h19"/>',
     lapis: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    olho: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    "olho-fechado": '<path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 8 10 8a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>',
+    sino: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    lupa: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    ajustes: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/>',
   };
   const icone = (nome, tam = 20) =>
     `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`;
@@ -216,83 +232,140 @@
     <div class="legenda"><span><i class="leg-cor leg-rec"></i>Receitas</span><span><i class="leg-cor leg-des"></i>Despesas</span></div>`;
   }
 
-  function graficoLinhaSVG(evo) {
-    if (!evo.length) return '<div class="vazio">Sem dados para exibir a evolução.</div>';
-    const W = 680, H = 220, PL = 8, PR = 8, PT = 12, PB = 26, base = H - PB;
-    const vals = evo.map((e) => e.saldo_acumulado);
-    let min = Math.min(0, ...vals), max = Math.max(0, ...vals);
-    if (max === min) max = min + 1;
-    const x = (i) => PL + (W - PL - PR) * (evo.length > 1 ? i / (evo.length - 1) : 0.5);
-    const y = (v) => PT + (H - PT - PB) * (1 - (v - min) / (max - min));
-    const pts = evo.map((e, i) => `${x(i).toFixed(1)},${y(e.saldo_acumulado).toFixed(1)}`).join(" ");
-    // Linha seca, sem área preenchida: gráfico de extrato, não de template.
-    let g = `<polyline points="${pts}" class="linha-evo"/>`;
-    evo.forEach((e, i) => {
-      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(e.saldo_acumulado).toFixed(1)}" r="3" class="ponto-evo"><title>${MESES[e.mes - 1]}/${e.ano}: ${fmt(e.saldo_acumulado)}</title></circle>`;
-      g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="svg-mes">${MESES[e.mes - 1].slice(0, 3)}/${String(e.ano).slice(2)}</text>`;
-    });
-    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Evolução do saldo acumulado">${g}</svg>`;
+  // ---------------- Gráfico do Dashboard v25 ----------------
+  // Substitui os gráficos antigos (evolução com Catmull-Rom, donut com
+  // legenda e linha de patrimônio): um motor só, alimentado por baldes
+  // do período selecionado. A interpolação é MONOTÔNICA (Fritsch–
+  // Carlson): a curva passa pelos pontos reais sem ultrapassá-los —
+  // nada de mergulho negativo inventado pela suavização. Sem dados é
+  // diferente de zero: balde sem movimentação continua no gráfico como
+  // ausência (a série só some quando o período inteiro está vazio).
+  // Interpolação monotônica de Fritsch–Carlson sobre pontos [x, y].
+  function caminhoMonotono(pts) {
+    if (pts.length < 2) return "";
+    if (pts.length === 2)
+      return `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)} L${pts[1][0].toFixed(1)},${pts[1][1].toFixed(1)}`;
+    const n = pts.length;
+    const dx = [], d = [];
+    for (let i = 0; i < n - 1; i++) {
+      dx.push(pts[i + 1][0] - pts[i][0]);
+      d.push((pts[i + 1][1] - pts[i][1]) / dx[i]);
+    }
+    const m = [d[0]];
+    for (let i = 1; i < n - 1; i++) m.push((d[i - 1] + d[i]) / 2);
+    m.push(d[n - 2]);
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    let dd = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const c1x = pts[i][0] + dx[i] / 3, c1y = pts[i][1] + (m[i] * dx[i]) / 3;
+      const c2x = pts[i + 1][0] - dx[i] / 3, c2y = pts[i + 1][1] - (m[i + 1] * dx[i]) / 3;
+      dd += `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+    }
+    return dd;
   }
 
-  // Evolução Financeira do Dashboard: duas linhas secas sobre a série
-  // mensal real — receitas em verde fechado, despesas em cinza-azulado,
-  // sem área, sem degradê e sem pontos com brilho (regra anti-template
-  // do DESIGN.md). Eixo Y em R$ abreviado, X em meses.
-  function graficoEvolucaoSVG(serie) {
-    const temDados = serie.some((s) => s.receitas > 0 || s.despesas > 0);
-    if (!temDados) return '<div class="vazio">Sem movimentações nos últimos 6 meses. Registre receitas e despesas para ver a evolução aqui.</div>';
-    const W = 680, H = 260, PL = 48, PR = 12, PT = 14, PB = 28, base = H - PB;
-    const maxBruto = Math.max(1, ...serie.flatMap((s) => [s.receitas, s.despesas]));
-    const max = maxBruto * 1.12;
-    const x = (i) => PL + (W - PL - PR) * (serie.length > 1 ? i / (serie.length - 1) : 0.5);
-    const y = (v) => PT + (H - PT - PB) * (1 - v / max);
-    // Catmull-Rom -> Bézier: a linha curva sem inventar pontos.
-    const suave = (vals) => {
-      const pts = vals.map((v, i) => [x(i), y(v)]);
-      if (pts.length < 3) return "M" + pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" L");
-      let dd = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
-        const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
-        const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
-        dd += `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
-      }
-      return dd;
-    };
+  const SERIES_DASH = [
+    ["receitas", "Receitas", "linha-rec", "ponto-rec", "leg-rec"],
+    ["despesas", "Despesas", "linha-des", "ponto-des", "leg-des"],
+    ["resultado", "Resultado", "linha-res", "ponto-res", ""],
+    ["saldo", "Saldo acumulado", "linha-saldo", "ponto-saldo", ""],
+  ];
+  const COR_SERIE = { receitas: "var(--verde)", despesas: "var(--suave)", resultado: "var(--info)", saldo: "var(--verde)" };
+
+  // baldes: [{ rotulo, rotuloLongo, receitas, despesas, resultado, saldo }]
+  // modo: "linha" | "barras". seriesVis: { receitas: bool, ... }.
+  function graficoDashSVG(baldes, modo, seriesVis) {
+    const ativos = SERIES_DASH.filter(([chave]) => seriesVis[chave]);
+    const temDados = baldes.some((b) => b.receitas > 0 || b.despesas > 0);
+    if (!temDados) return '<div class="vazio">Sem movimentações neste período. Registre receitas e despesas para ver a evolução aqui.</div>';
+    if (!ativos.length) return '<div class="vazio">Nenhuma série selecionada. Ative uma série na legenda para ver o gráfico.</div>';
+    const W = 680, H = 260, PL = 52, PR = 12, PT = 14, PB = 28;
+    let min = 0, max = 0;
+    baldes.forEach((b) => ativos.forEach(([chave]) => {
+      const v = Number(b[chave] || 0);
+      if (v < min) min = v; if (v > max) max = v;
+    }));
+    if (max === min) max = min + 1;
+    const folga = (max - min) * 0.08;
+    max += folga; if (min < 0) min -= folga;
+    const x = (i) => PL + (W - PL - PR) * (baldes.length > 1 ? i / (baldes.length - 1) : 0.5);
+    const y = (v) => PT + (H - PT - PB) * (1 - (v - min) / (max - min));
     const fmtK = (v) => {
-      if (v <= 0) return "R$ 0";
-      if (v < 1000) return `R$ ${Math.round(v)}`;
-      return `R$ ${String(Math.round(v / 100) / 10).replace(".", ",").replace(",0", "")}k`;
+      if (privacidadeValores) return "R$ ••";
+      if (v === 0) return "R$ 0";
+      const sinal = v < 0 ? "−" : "";
+      const a = Math.abs(v);
+      if (a < 1000) return `${sinal}R$ ${Math.round(a)}`;
+      return `${sinal}R$ ${String(Math.round(a / 100) / 10).replace(".", ",").replace(",0", "")}k`;
     };
     let g = "";
     for (let i = 0; i <= 3; i++) {
-      const v = (maxBruto / 3) * i;
+      const v = min + ((max - min) / 3) * i;
       const yy = y(v);
       g += `<line x1="${PL}" x2="${W - PR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="svg-grade"/>`;
       g += `<text x="${PL - 8}" y="${(yy + 4).toFixed(1)}" class="svg-eixo">${fmtK(v)}</text>`;
     }
-    const caminhoRec = suave(serie.map((s) => s.receitas));
-    g += `<path d="${caminhoRec}" class="linha-rec"/>`;
-    g += `<path d="${suave(serie.map((s) => s.despesas))}" class="linha-des"/>`;
-    serie.forEach((s, i) => {
-      const rotulo = nomeMes(s.ano, s.mes);
-      const ab = MESES[s.mes - 1].slice(0, 3);
-      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(s.receitas).toFixed(1)}" r="2.2" class="ponto-rec"><title>Receitas em ${rotulo}: ${fmt(s.receitas)}</title></circle>`;
-      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(s.despesas).toFixed(1)}" r="2.2" class="ponto-des"><title>Despesas em ${rotulo}: ${fmt(s.despesas)}</title></circle>`;
-      g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="svg-mes">${ab.charAt(0).toUpperCase() + ab.slice(1)}</text>`;
+    if (min < 0) g += `<line x1="${PL}" x2="${W - PR}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" class="svg-zero"/>`;
+    const passo = Math.max(1, Math.ceil(baldes.length / 8));
+    baldes.forEach((b, i) => {
+      if (i % passo !== 0 && i !== baldes.length - 1) return;
+      g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="svg-mes">${esc(b.rotulo)}</text>`;
     });
-    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Evolução financeira: receitas e despesas dos últimos 6 meses">${g}</svg>`;
+    const tituloSerie = (b, nome, v) => `${nome} em ${b.rotuloLongo}: ${fmt(v)}`;
+    if (modo === "barras") {
+      const barras = ativos.filter(([c]) => c === "receitas" || c === "despesas");
+      const cw = (W - PL - PR) / baldes.length;
+      const bw = Math.max(3, Math.min(16, (cw * 0.62) / Math.max(1, barras.length)));
+      baldes.forEach((b, i) => {
+        const cx = PL + cw * i + cw / 2;
+        barras.forEach(([chave, nome], j) => {
+          const v = Number(b[chave] || 0);
+          const bx = cx + (j - (barras.length - 1) / 2) * (bw + 2) - bw / 2;
+          const yTop = y(Math.max(0, v)), yBot = y(Math.min(0, v));
+          g += `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, yBot - yTop).toFixed(1)}" rx="2" class="${chave === "receitas" ? "svg-barra-rec" : "svg-barra-des"}"><title>${tituloSerie(b, nome, v)}</title></rect>`;
+        });
+      });
+      // Nas barras, resultado/saldo (quando ativos) entram como linha.
+      ativos.filter(([c]) => c === "resultado" || c === "saldo").forEach(([chave, nome, clLinha, clPonto]) => {
+        const pts = baldes.map((b, i) => [x(i), y(Number(b[chave] || 0))]);
+        g += `<path d="${caminhoMonotono(pts)}" class="${clLinha}"/>`;
+        baldes.forEach((b, i) => {
+          g += `<circle cx="${x(i).toFixed(1)}" cy="${y(Number(b[chave] || 0)).toFixed(1)}" r="2.2" class="${clPonto}"><title>${tituloSerie(b, nome, b[chave])}</title></circle>`;
+        });
+      });
+    } else {
+      ativos.forEach(([chave, nome, clLinha, clPonto]) => {
+        const pts = baldes.map((b, i) => [x(i), y(Number(b[chave] || 0))]);
+        g += `<path d="${caminhoMonotono(pts)}" class="${clLinha}"/>`;
+        baldes.forEach((b, i) => {
+          g += `<circle cx="${x(i).toFixed(1)}" cy="${y(Number(b[chave] || 0)).toFixed(1)}" r="2.2" class="${clPonto}"><title>${tituloSerie(b, nome, b[chave])}</title></circle>`;
+        });
+      });
+    }
+    const nomesAtivos = ativos.map(([, nome]) => nome).join(", ");
+    return `<svg viewBox="0 0 ${W} ${H}" class="grafico-svg" role="img" aria-label="Evolução financeira do período: ${esc(nomesAtivos)}">${g}</svg>`;
   }
 
-  // Donut de categorias de gastos (Dashboard): fatias de porCategoria,
-  // top 5 + "Outros", total real no centro e legenda com percentual
-  // pt-BR calculado da mesma soma — nada estimado.
-  // Paleta do donut: tons fechados e dessaturados da família da tinta
-  // (petróleo, verde fechado, ocre, tijolo, roxo acinzentado, slate) —
-  // nada de cores doces de template. Fixa nos dois temas.
+  // Alternativa tabular acessível do gráfico (as mesmas séries visíveis).
+  function tabelaDashHTML(baldes, seriesVis) {
+    const ativos = SERIES_DASH.filter(([chave]) => seriesVis[chave]);
+    if (!ativos.length) return "";
+    return `<details class="dash-tabela-alt"><summary>Ver dados do gráfico em tabela</summary>
+    <div class="tabela-wrap"><table><thead><tr><th>Período</th>${ativos.map(([, nome]) => `<th class="num">${nome}</th>`).join("")}</tr></thead>
+    <tbody>${baldes.map((b) => `<tr><td>${esc(b.rotuloLongo)}</td>${ativos.map(([chave]) => `<td class="num">${fmt(b[chave])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+  }
+
+  // Donut de categorias (Dashboard v25): anel SVG com o total real no
+  // centro; o ranking detalhado (nome, valor, %, barra) é montado pelo
+  // módulo de categorias a partir da MESMA lista do calc.
+  // Paleta do donut: tons fechados e dessaturados — nada de cores doces
+  // de template. Fixa nos dois temas.
   const CORES_DONUT = ["#4E7CA1", "#5E927A", "#B08D57", "#A15E5E", "#7A7390", "#64748B"];
-  function graficoDonutSVG(cats, total) {
-    if (!cats.length || total <= 0) return '<div class="vazio">Nenhuma despesa neste período. Quando houver despesas, a distribuição por categoria aparece aqui.</div>';
+  function donutDashSVG(cats, total) {
     const top = cats.slice(0, 5);
     const resto = cats.slice(5);
     const fatias = resto.length
@@ -307,12 +380,8 @@
       acc += frac;
       return el;
     }).join("");
-    const pctBR = (v) => `${String(Math.round(v * 10) / 10).replace(".", ",")}%`;
-    return `<div class="donut-flex">
-      <div class="donut-wrap"><svg viewBox="0 0 140 140" class="donut-svg" role="img" aria-label="Despesas por categoria">${circulos}</svg>
-        <div class="donut-centro"><b>${fmt(total)}</b><span>Total de Despesas</span></div></div>
-      <ul class="donut-legenda">${fatias.map((f, i) => `<li><i class="leg-cor" style="background:${CORES_DONUT[i]}"></i><span class="donut-nome">${esc(f.categoria)}</span><span class="donut-pct">${pctBR((f.total / total) * 100)}</span></li>`).join("")}</ul>
-    </div>`;
+    return `<div class="donut-wrap"><svg viewBox="0 0 140 140" class="donut-svg" role="img" aria-label="Despesas por categoria">${circulos}</svg>
+      <div class="donut-centro"><b>${fmt(total)}</b><span>Total de despesas</span></div></div>`;
   }
 
   // Rótulo relativo do dia de uma movimentação (Hoje/Ontem/data) — a
@@ -756,6 +825,7 @@
     const modal = $("#modal"), mais = $("#mais");
     if (modal && modal.innerHTML) fecharModal();
     else if (mais && mais.innerHTML) fecharMais();
+    else if (fecharMenusDash()) { /* menus do cabeçalho do Dashboard */ }
     else if (fabAberto) fecharFab();
     else if (botAberto) fecharBot();
   });
@@ -777,6 +847,7 @@
     // no tema claro (fundo/bordas slate — ver styles.css). As demais
     // páginas removem a classe ao navegar.
     document.body.classList.toggle("pg-receitas", pagina === "receitas");
+    document.body.classList.toggle("pg-dashboard", pagina === "dashboard");
     montarNav();
     const render = {
       inicio: renderInicio, dashboard: renderDashboard, receitas: renderReceitas,
@@ -947,40 +1018,314 @@
     });
   }
 
-  // ---------------- Dashboard ----------------
-  let dashPeriodo = "mes"; // mes | anterior | 3meses | ano
+  // ---------------- Dashboard (v25 — central financeira) ----------------
+  // Redesign completo sobre os MESMOS cálculos do calc.js: a camada de
+  // apresentação só filtra/agrupa os dados reais antes de chamar o
+  // GranaCalc — nenhuma regra financeira nova nasce aqui. Módulos
+  // opcionais (personalização) somem sem deixar buraco na grade.
+  let dashPeriodo = "mes"; // mes | anterior | 3meses | 6meses | ano | personalizado
+  let dashIni = "", dashFim = ""; // período personalizado (ISO)
+  let dashGrafico = "linha"; // linha | barras
+  let dashSeries = { receitas: true, despesas: true, resultado: false, saldo: false };
+  let dashCatsTudo = false;
+  let dashMovFiltro = "todas"; // todas | receita | despesa
+  let dashMovBusca = "";
+  let dashMovLimite = 8;
+  let dashCtx = null; // contexto do render atual (baldes + movimentações)
+
+  const MODULOS_DASH = [
+    ["evolucao", "Evolução financeira"],
+    ["categorias", "Despesas por categoria"],
+    ["saude", "Saúde financeira"],
+    ["cartoes", "Cartões de crédito"],
+    ["vencimentos", "Contas a pagar e receber"],
+    ["metas", "Metas financeiras"],
+    ["movimentacoes", "Últimas movimentações"],
+  ];
+  function dashModulosVisiveis() {
+    let salvo = {};
+    try { salvo = JSON.parse((S.config && S.config.dash_modulos) || "{}"); } catch (e) { /* padrão: tudo visível */ }
+    const vis = {};
+    MODULOS_DASH.forEach(([id]) => { vis[id] = salvo[id] !== false; });
+    return vis;
+  }
+
+  const somarDiasISO = (iso, dias) => {
+    const [a, m, d] = String(iso).split("-").map(Number);
+    return new Date(a, m - 1, d + dias, 12).toLocaleDateString("sv-SE");
+  };
+  const diffDias = (a, b) => Math.round(
+    (new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
+  const fmtPct = (v) => `${String(Math.round(v * 10) / 10).replace(".", ",")}%`;
+
+  // Período ativo + período anterior EQUIVALENTE (mesma duração, logo
+  // antes) — a base das comparações. Sem base real, a comparação é null
+  // e o painel mostra UMA nota discreta, nunca percentuais inventados.
+  function periodoDash(hoje) {
+    const ano = hoje.getFullYear(), mes = hoje.getMonth() + 1;
+    const mesAnt = (a, m, delta) => {
+      const ref = new Date(a, m - 1 + delta, 1);
+      return C.periodoMes(ref.getFullYear(), ref.getMonth() + 1);
+    };
+    if (dashPeriodo === "anterior") {
+      const p = mesAnt(ano, mes, -1);
+      const pa = mesAnt(ano, mes, -2);
+      const ref = new Date(ano, mes - 2, 1);
+      return { inicio: p.inicio, fim: p.fim, prevInicio: pa.inicio, prevFim: pa.fim,
+        rotulo: nomeMes(ref.getFullYear(), ref.getMonth() + 1) };
+    }
+    if (dashPeriodo === "3meses" || dashPeriodo === "6meses") {
+      const n = dashPeriodo === "3meses" ? 3 : 6;
+      const ini = new Date(ano, mes - 1 - (n - 1), 1);
+      const inicio = ini.toLocaleDateString("sv-SE");
+      const fim = C.periodoMes(ano, mes).fim;
+      const pIni = new Date(ano, mes - 1 - (2 * n - 1), 1);
+      const pFim = new Date(ano, mes - 1 - (n - 1), 0);
+      return { inicio, fim, prevInicio: pIni.toLocaleDateString("sv-SE"),
+        prevFim: pFim.toLocaleDateString("sv-SE"), rotulo: `últimos ${n} meses` };
+    }
+    if (dashPeriodo === "ano") {
+      return { inicio: `${ano}-01-01`, fim: `${ano}-12-31`,
+        prevInicio: `${ano - 1}-01-01`, prevFim: `${ano - 1}-12-31`, rotulo: `ano de ${ano}` };
+    }
+    if (dashPeriodo === "personalizado" && dashIni && dashFim && dashIni <= dashFim) {
+      const dias = diffDias(dashIni, dashFim);
+      const prevFim = somarDiasISO(dashIni, -1);
+      return { inicio: dashIni, fim: dashFim,
+        prevInicio: somarDiasISO(prevFim, -dias), prevFim,
+        rotulo: `${fmtData(dashIni)} a ${fmtData(dashFim)}` };
+    }
+    const p = C.periodoMes(ano, mes);
+    const pa = mesAnt(ano, mes, -1);
+    return { inicio: p.inicio, fim: p.fim, prevInicio: pa.inicio, prevFim: pa.fim,
+      rotulo: nomeMes(ano, mes) };
+  }
+
+  const variacaoPct = (atual, anterior) =>
+    (anterior === 0 || anterior === null || anterior === undefined)
+      ? null
+      : Math.round(((atual - anterior) / Math.abs(anterior)) * 1000) / 10;
+
+  // Linha de comparação de um indicador: seta + % + diferença em R$,
+  // colorida pelo significado (despesa subindo é ruim), nunca só cor —
+  // a seta e o sinal acompanham. Sem base: "" (a nota única do painel
+  // explica uma vez só).
+  function compHTML(atual, anterior, bomSePositivo = true) {
+    const v = variacaoPct(atual, anterior);
+    if (v === null) return "";
+    const dif = C.round2(atual - anterior);
+    const bom = (v >= 0) === bomSePositivo;
+    const seta = v > 0 ? "↑" : v < 0 ? "↓" : "→";
+    return `<span class="${bom ? "positivo" : "negativo"}"><b>${seta} ${v > 0 ? "+" : ""}${fmtPct(v)}</b></span>` +
+      ` · ${dif >= 0 ? "+" : "−"} ${fmt(Math.abs(dif))} vs. período anterior`;
+  }
+
+  // Baldes do gráfico: granularidade coerente com a duração do período
+  // (dia até 31 dias, semana até ~4 meses, mês além disso). Cada balde
+  // soma com as funções do calc sobre o seu intervalo — o total dos
+  // baldes é exatamente o total do período.
+  function baldesDoPeriodo(d, inicio, fim) {
+    const dias = diffDias(inicio, fim) + 1;
+    const baldes = [];
+    const mk = (ini, fimB, rotulo, rotuloLongo) => {
+      const receitas = C.totalReceitas(d.receitas, ini, fimB);
+      const despesas = C.totalDespesas(d.despesas, ini, fimB);
+      const saldo = C.round2(
+        C.totalReceitas(d.receitas, null, fimB) - C.totalDespesas(d.despesas, null, fimB));
+      baldes.push({ rotulo, rotuloLongo, receitas, despesas,
+        resultado: C.round2(receitas - despesas), saldo });
+    };
+    if (dias <= 31) {
+      let atual = inicio;
+      while (atual <= fim) {
+        const [, m, dd] = atual.split("-");
+        mk(atual, atual, `${Number(dd)}/${Number(m)}`, fmtData(atual));
+        atual = somarDiasISO(atual, 1);
+      }
+      return { baldes, granularidade: "dia" };
+    }
+    if (dias <= 120) {
+      let atual = inicio;
+      while (atual <= fim) {
+        const fimB = somarDiasISO(atual, 6) <= fim ? somarDiasISO(atual, 6) : fim;
+        mk(atual, fimB, fmtData(atual).slice(0, 5), `semana de ${fmtData(atual)}`);
+        atual = somarDiasISO(fimB, 1);
+      }
+      return { baldes, granularidade: "semana" };
+    }
+    let [a, m] = inicio.split("-").map(Number);
+    const [aF, mF] = fim.split("-").map(Number);
+    while (a < aF || (a === aF && m <= mF)) {
+      const p = C.periodoMes(a, m);
+      const ini = p.inicio < inicio ? inicio : p.inicio;
+      const fimB = p.fim > fim ? fim : p.fim;
+      mk(ini, fimB, `${MESES[m - 1].slice(0, 3)}/${String(a).slice(2)}`, nomeMes(a, m));
+      m++; if (m > 12) { m = 1; a++; }
+    }
+    return { baldes, granularidade: "mês" };
+  }
+
+  // Resumo de cartões do Dashboard: os MESMOS cálculos da página de
+  // Cartões (usado/disponível via calc com a liberação de faturas
+  // pagas; fatura do mês = parcelas das compras do mês corrente).
+  function resumoCartoesDash(d, hoje) {
+    const pMes = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
+    const lib = liberacaoLimite();
+    return d.cartoes.map((cartao) => {
+      const usado = C.totalComprasCartao(d, cartao.id, lib.ids, lib.abatimentos);
+      const disp = C.limiteDisponivel(d, cartao, lib.ids, lib.abatimentos);
+      const fatura = C.round2(d.compras_cartao
+        .filter((c) => c.cartao_id === cartao.id && c.data_compra >= pMes.inicio && c.data_compra <= pMes.fim)
+        .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0));
+      const pct = Number(cartao.limite_total) > 0
+        ? Math.min(100, Math.round((usado / Number(cartao.limite_total)) * 1000) / 10) : 0;
+      return { cartao, usado, disp, fatura, pct };
+    });
+  }
+
+  function proximoVencimentoCartao(cartao, hoje) {
+    const dia = Math.min(28, Math.max(1, Number(cartao.dia_vencimento) || 1));
+    let ano = hoje.getFullYear(), mes = hoje.getMonth() + 1;
+    if (hoje.getDate() > dia) { mes++; if (mes > 12) { mes = 1; ano++; } }
+    return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  }
+
+  // ---------------- Notificações (derivadas de eventos reais) ----------------
+  // Sem backend de notificações: os itens nascem dos dados atuais a
+  // cada render e o estado "lida" vive no navegador (localStorage,
+  // por conta). Limitação documentada no DESIGN.md.
+  const chaveNotifLidas = () =>
+    "poupai_notif_lidas_v1_" + ((S.profile && S.profile.email) || (S.user && S.user.id) || "local");
+  function notifLidas() {
+    try { return new Set(JSON.parse(localStorage.getItem(chaveNotifLidas()) || "[]")); }
+    catch (e) { return new Set(); }
+  }
+  function marcarNotifLidas(ids) {
+    const s = notifLidas();
+    ids.forEach((i) => s.add(i));
+    try { localStorage.setItem(chaveNotifLidas(), JSON.stringify([...s].slice(-200))); } catch (e) { /* ok */ }
+  }
+  function gerarNotificacoes(d, hoje, cartoesResumo) {
+    const hojeStr = hoje.toLocaleDateString("sv-SE");
+    const lista = [];
+    d.despesas.filter((x) => !x.paga && x.vencimento).forEach((x) => {
+      if (x.vencimento < hojeStr) {
+        lista.push({ id: `venc-${x.id}-${x.vencimento}`, nivel: "prioridade",
+          titulo: "Despesa vencida",
+          texto: `${x.descricao} — ${fmt(x.valor)} venceu em ${fmtData(x.vencimento)}.`, pagina: "despesas" });
+      } else {
+        const dias = diffDias(hojeStr, x.vencimento);
+        if (dias <= 3) {
+          lista.push({ id: `vence-${x.id}-${x.vencimento}`, nivel: "atencao",
+            titulo: "Vencimento próximo",
+            texto: `${x.descricao} — ${fmt(x.valor)} vence ${dias === 0 ? "hoje" : dias === 1 ? "amanhã" : `em ${dias} dias`} (${fmtData(x.vencimento)}).`,
+            pagina: "despesas" });
+        }
+      }
+    });
+    (cartoesResumo || []).forEach((rc) => {
+      if (rc.fatura <= 0) return;
+      const venc = proximoVencimentoCartao(rc.cartao, hoje);
+      const dias = diffDias(hojeStr, venc);
+      if (dias >= 0 && dias <= 5) {
+        lista.push({ id: `fat-${rc.cartao.id}-${venc}`, nivel: "atencao",
+          titulo: "Fatura perto do vencimento",
+          texto: `A fatura do cartão ${rc.cartao.nome} (${fmt(rc.fatura)}) vence ${dias === 0 ? "hoje" : `em ${dias} dia${dias === 1 ? "" : "s"}`} (${fmtData(venc)}).`,
+          pagina: "cartoes" });
+      }
+    });
+    d.metas.forEach((m) => {
+      const p = C.progressoMeta(d, m);
+      if (p.percentual >= 100) {
+        lista.push({ id: `meta-${m.id}-concluida`, nivel: "info",
+          titulo: "Meta concluída",
+          texto: `A meta ${m.nome} atingiu o objetivo de ${fmt(p.objetivo)}.`, pagina: "metas" });
+      }
+    });
+    cartoesFaturaPendentes().forEach((c) => {
+      lista.push({ id: `fatimp-${c.id}-${mesCorrente()}`, nivel: "info",
+        titulo: "Fatura para importar",
+        texto: `O cartão ${c.nome} ainda não tem a fatura deste mês importada.`, pagina: "cartoes" });
+    });
+    const peso = { prioridade: 0, atencao: 1, info: 2 };
+    return lista.sort((a, b) => peso[a.nivel] - peso[b.nivel]);
+  }
+
+  function fecharMenusDash() {
+    let fechou = false;
+    ["#dash-notif-menu", "#dash-perfil-menu"].forEach((sel) => {
+      const m = $(sel);
+      if (m && !m.hidden) { m.hidden = true; fechou = true; }
+    });
+    return fechou;
+  }
+  // Clique fora do grupo de botões do cabeçalho fecha os menus dele
+  // (os botões em si usam stopPropagation e alternam o próprio menu).
+  document.addEventListener("click", (ev) => {
+    const dir = document.querySelector(".dash-topo-dir");
+    if (dir && !dir.contains(ev.target)) fecharMenusDash();
+  });
+
+  // Falha de UM módulo não derruba o Dashboard: cada módulo renderiza
+  // dentro desta guarda e, em erro, mostra a caixa com "tentar
+  // novamente" — sem stack trace, sem saldo zerado piscando.
+  function moduloSeguro(span, fn) {
+    try {
+      // O módulo devolve a sua <section class="painel">; o span da grade
+      // entra aqui, num lugar só — inclusive no estado de erro.
+      return fn().replace('<section class="painel"', `<section class="painel dash-span${span}"`);
+    } catch (e) {
+      return `<section class="painel dash-span${span}"><div class="modulo-erro">
+        Não foi possível carregar este módulo agora.<br>
+        <button class="btn btn-painel btn-pequeno" type="button" data-dash-repetir>Tentar novamente</button></div></section>`;
+    }
+  }
 
   function renderDashboard() {
+    const pag = $("#pagina");
+    if (!S.dados) {
+      pag.innerHTML = `<div class="dash-topo"><div><h2>Visão geral</h2></div></div>
+      <section class="painel" aria-label="Carregando"><div class="skel-linha media"></div>
+      <div class="skel-linha"></div><div class="skel-linha curta"></div></section>`;
+      return;
+    }
     const d = S.dados;
     const hoje = new Date();
-    let inicio, fim, rotuloPeriodo;
-    if (dashPeriodo === "anterior") {
-      const ant = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
-      const p = C.periodoMes(ant.getFullYear(), ant.getMonth() + 1);
-      ({ inicio, fim } = p); rotuloPeriodo = nomeMes(ant.getFullYear(), ant.getMonth() + 1);
-    } else if (dashPeriodo === "3meses") {
-      const ini = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
-      inicio = ini.toLocaleDateString("sv-SE");
-      fim = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1).fim;
-      rotuloPeriodo = "últimos 3 meses";
-    } else if (dashPeriodo === "ano") {
-      inicio = `${hoje.getFullYear()}-01-01`; fim = `${hoje.getFullYear()}-12-31`;
-      rotuloPeriodo = `ano de ${hoje.getFullYear()}`;
-    } else {
-      const p = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
-      ({ inicio, fim } = p); rotuloPeriodo = nomeMes(hoje.getFullYear(), hoje.getMonth() + 1);
-    }
+    const hojeStr = hoje.toLocaleDateString("sv-SE");
+    const per = periodoDash(hoje);
+    const { inicio, fim } = per;
+    const periodoInvalido = dashPeriodo === "personalizado" && !(dashIni && dashFim && dashIni <= dashFim);
 
     const rec = C.totalReceitas(d.receitas, inicio, fim);
     const des = C.totalDespesas(d.despesas, inicio, fim);
     const resultado = C.round2(rec - des);
     const saldo = C.saldoAtual(d);
-    const comp = C.comparacaoMeses(d);
-    const vencer = C.contasAVencer(d, 30).slice(0, 6);
-    // Alerta de vencimento: pendentes vencidas ou vencendo em até 3 dias.
-    const hojeStr = hoje.toLocaleDateString("sv-SE");
-    const limite3Str = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 3)
-      .toLocaleDateString("sv-SE");
+    const prevRec = C.totalReceitas(d.receitas, per.prevInicio, per.prevFim);
+    const prevDes = C.totalDespesas(d.despesas, per.prevInicio, per.prevFim);
+    const prevRes = C.round2(prevRec - prevDes);
+    const semBase = variacaoPct(rec, prevRec) === null ||
+      variacaoPct(des, prevDes) === null || variacaoPct(resultado, prevRes) === null;
+    // Saldo: posição atual — a comparação é contra o acumulado no fim
+    // do mês anterior (evolucaoPatrimonio), independente do período.
+    const evo2 = C.evolucaoPatrimonio(d, 2);
+    const varSaldo = evo2.length >= 2 && evo2[0].saldo_acumulado !== 0
+      ? Math.round(((evo2[1].saldo_acumulado - evo2[0].saldo_acumulado) / Math.abs(evo2[0].saldo_acumulado)) * 1000) / 10 : null;
+
+    const cats = C.porCategoria(d.despesas, d.categorias, inicio, fim);
+    const { baldes, granularidade } = baldesDoPeriodo(d, inicio, fim);
+    const movsPeriodo = C.ultimasMovimentacoes(d, d.receitas.length + d.despesas.length)
+      .filter((m) => m.data >= inicio && m.data <= fim);
+    const cartoesResumo = resumoCartoesDash(d, hoje);
+    const metasProg = d.metas.map((m) => C.progressoMeta(d, m));
+    const notificacoes = gerarNotificacoes(d, hoje, cartoesResumo);
+    const lidas = notifLidas();
+    const naoLidas = notificacoes.filter((n) => !lidas.has(n.id)).length;
+    const vis = dashModulosVisiveis();
+    dashCtx = { baldes, movsPeriodo, hojeStr };
+
+    // Alerta de vencimento (comportamento preservado): pendentes
+    // vencidas ou vencendo em até 3 dias, acima do painel.
+    const limite3Str = somarDiasISO(hojeStr, 3);
     const urgentes = d.despesas.filter((x) => !x.paga && x.vencimento && x.vencimento <= limite3Str);
     const nVencidas = urgentes.filter((x) => x.vencimento < hojeStr).length;
     const nVencendo = urgentes.length - nVencidas;
@@ -989,106 +1334,263 @@
       nVencidas ? `${nVencidas} despesa${nVencidas > 1 ? "s" : ""} vencida${nVencidas > 1 ? "s" : ""}` : "",
       nVencendo ? `${nVencendo} vencendo nos próximos 3 dias` : "",
     ].filter(Boolean).join(" · ");
-    const movs = C.ultimasMovimentacoes(d, 10);
-    const metas = d.metas.slice(0, 4).map((m) => C.progressoMeta(d, m));
-    // Resumo de cartões: mesmos cálculos da página de Cartões (GranaCalc) —
-    // fatura estimada do mês = parcelas das compras do mês corrente.
-    const pMesAtual = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
-    const libDash = liberacaoLimite();
-    const cartoesResumo = d.cartoes.map((cartao) => {
-      const usado = C.totalComprasCartao(d, cartao.id, libDash.ids, libDash.abatimentos);
-      const disp = C.limiteDisponivel(d, cartao, libDash.ids, libDash.abatimentos);
-      const fatura = C.round2(d.compras_cartao
-        .filter((c) => c.cartao_id === cartao.id && c.data_compra >= pMesAtual.inicio && c.data_compra <= pMesAtual.fim)
-        .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0));
-      const pct = Number(cartao.limite_total) > 0
-        ? Math.min(100, Math.round((usado / Number(cartao.limite_total)) * 1000) / 10) : 0;
-      return { cartao, usado, disp, fatura, pct };
-    });
-    const faturaCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.fatura, 0));
-    const usadoCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.usado, 0));
-    const dispCartoes = C.round2(cartoesResumo.reduce((a, x) => a + x.disp, 0));
-    const limiteCartoes = C.round2(cartoesResumo.reduce((a, x) => a + Number(x.cartao.limite_total), 0));
-    const cats = C.porCategoria(d.despesas, d.categorias, inicio, fim);
-    const serie = C.serieMensal(d, 6);
-    const evo = C.evolucaoPatrimonio(d, 12);
+
     const primeiroNome = (S.profile?.nome || "").trim().split(" ")[0];
     const dataExtenso = new Intl.DateTimeFormat("pt-BR",
       { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(hoje);
-    // Variações da faixa de indicadores: sempre de cálculo real. Saldo compara o
-    // patrimônio acumulado no fim do mês anterior com o atual
-    // (evolucaoPatrimonio); receitas/despesas/resultado usam
-    // comparacaoMeses. Sem base (mês anterior zerado) => null => o card
-    // mostra o estado neutro, nunca um percentual inventado.
-    const evo2 = C.evolucaoPatrimonio(d, 2);
-    const varSaldo = evo2.length >= 2 && evo2[0].saldo_acumulado !== 0
-      ? Math.round(((evo2[1].saldo_acumulado - evo2[0].saldo_acumulado) / Math.abs(evo2[0].saldo_acumulado)) * 1000) / 10 : null;
-    const varResultado = comp.anterior.resultado !== 0
-      ? Math.round(((comp.atual.resultado - comp.anterior.resultado) / Math.abs(comp.anterior.resultado)) * 1000) / 10 : null;
-    // Exibição em 1 casa decimal (o cálculo bruto de comparacaoMeses pode
-    // trazer mais casas; o arredondamento é só da apresentação).
-    const fmtVar = (v) => {
-      const r = Math.round(v * 10) / 10;
-      return `${r >= 0 ? "↑" : "↓"} ${r >= 0 ? "+" : "−"}${String(Math.abs(r)).replace(".", ",")}%`;
-    };
-    // Linha de contexto da faixa de extrato: a variação real, seca e
-    // pequena sob o valor — sem selo, sem card, sem percentual inventado.
-    const varExtra = (v, bomSePositivo = true) => v === null
-      ? "sem base de comparação no mês anterior"
-      : `<span class="${(v >= 0) === bomSePositivo ? "positivo" : "negativo"}">${fmtVar(v)}</span> vs. mês anterior`;
-    const varExtraPeriodo = `em ${rotuloPeriodo}`;
-    const rotuloMesOuPeriodo = (base) => dashPeriodo === "mes" ? `${base} do Mês` : `${base} do Período`;
-    const temSerie = serie.some((s) => s.receitas > 0 || s.despesas > 0);
-    // Insights do Dashboard: NO MÁXIMO três linhas, todas de cálculo real
-    // sobre os dados do usuário (nada de texto motivacional inventado).
-    // Sem base de cálculo, a linha simplesmente não entra na lista.
-    const insights = [];
-    if (des > 0 && cats.length) {
-      const top = cats[0];
-      const pctTop = Math.round((top.total / des) * 1000) / 10;
-      insights.push({
-        ic: "despesas",
-        html: `Sua maior categoria em ${rotuloPeriodo} é <b>${esc(top.categoria)}</b>: <b>${fmt(top.total)}</b> (${String(pctTop).replace(".", ",")}% das despesas do período).`,
-      });
-    }
-    if (dashPeriodo === "mes" && comp.variacao_despesas_pct !== null && comp.variacao_despesas_pct !== 0) {
-      const v = comp.variacao_despesas_pct;
-      insights.push({
-        ic: "relatorios",
-        html: `Suas despesas ${v > 0 ? "subiram" : "caíram"} <b>${String(Math.abs(Math.round(v * 10) / 10)).replace(".", ",")}%</b> em relação ao mês anterior: de <b>${fmt(comp.anterior.despesas)}</b> para <b>${fmt(comp.atual.despesas)}</b>.`,
-      });
-    }
-    if (metas.length) {
-      const melhor = metas.slice().sort((a, b) => b.percentual - a.percentual)[0];
-      if (melhor.percentual >= 100) {
-        insights.push({
-          ic: "metas",
-          html: `A meta <b>${esc(melhor.meta.nome)}</b> está concluída: <b>${fmt(melhor.acumulado)}</b> de ${fmt(melhor.objetivo)}.`,
-        });
-      } else if (melhor.percentual > 0) {
-        insights.push({
-          ic: "metas",
-          html: `A meta <b>${esc(melhor.meta.nome)}</b> está em <b>${String(melhor.percentual).replace(".", ",")}%</b> — faltam <b>${fmt(C.round2(Number(melhor.objetivo) - Number(melhor.acumulado)))}</b> para concluir.`,
-        });
-      }
-    }
+    const partesNome = (S.profile?.nome || "").trim().split(/\s+/).filter(Boolean);
+    const iniciais = partesNome.length >= 2
+      ? (partesNome[0][0] + partesNome[partesNome.length - 1][0]).toUpperCase()
+      : (partesNome[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
 
-    $("#pagina").innerHTML = `
-    <div class="dash-cab">
-      <div>
-        <h2>Olá${primeiroNome ? ", " + esc(primeiroNome) : ""}!</h2>
-        <p class="dash-sub">Aqui está um resumo da sua vida financeira.</p>
-        <p class="data">${dataExtenso} · período: ${rotuloPeriodo}</p>
+    // ---------- Módulos ----------
+    const modEvolucao = () => `
+    <section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Evolução financeira <span class="sub">(por ${granularidade}, em ${esc(per.rotulo)})</span></h3>
+        <div class="dash-graf-ctrls">
+          <div class="seg-ctrl" role="group" aria-label="Tipo de gráfico">
+            <button type="button" data-modo-graf="linha" class="${dashGrafico === "linha" ? "ativo" : ""}">Linha</button>
+            <button type="button" data-modo-graf="barras" class="${dashGrafico === "barras" ? "ativo" : ""}">Barras</button>
+          </div>
+        </div></div>
+      <div class="series-toggles" role="group" aria-label="Séries do gráfico">
+        ${SERIES_DASH.map(([chave, nome]) => `
+        <button type="button" class="serie-toggle ${dashSeries[chave] ? "" : "desligada"}" data-serie="${chave}" aria-pressed="${dashSeries[chave] ? "true" : "false"}">
+          <i class="leg-cor" style="background:${COR_SERIE[chave]}"></i><span class="st-nome">${nome}</span></button>`).join("")}
       </div>
-      <div class="dash-acoes">
-        <div class="campo"><label>Período</label>
+      <div id="dash-graf-corpo">${graficoDashSVG(baldes, dashGrafico, dashSeries)}${tabelaDashHTML(baldes, dashSeries)}</div>
+    </section>`;
+
+    const modCategorias = () => {
+      if (!cats.length || des <= 0) {
+        return `<section class="painel"><div class="painel-cab">
+          <h3 class="painel-tit">${icone("despesas", 18)} Despesas por categoria</h3></div>
+          <div class="vazio">Nenhuma despesa neste período. Quando houver despesas, a distribuição por categoria aparece aqui.</div></section>`;
+      }
+      const visiveis = dashCatsTudo ? cats : cats.slice(0, 5);
+      return `<section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("despesas", 18)} Despesas por categoria</h3></div>
+      <div class="donut-flex">${donutDashSVG(cats, des)}</div>
+      <div class="cat-rank">${visiveis.map((c, i) => {
+        const pct = Math.round((c.total / des) * 1000) / 10;
+        return `<button type="button" class="cat-rank-item" data-cat-rank title="Ver despesas">
+          <i class="leg-cor" style="background:${CORES_DONUT[Math.min(i, 5)]}"></i>
+          <span class="cat-rank-nome">${esc(c.categoria)}</span>
+          <span class="cat-rank-barra" aria-hidden="true"><div style="width:${pct}%;background:${CORES_DONUT[Math.min(i, 5)]}"></div></span>
+          <span class="cat-rank-valor">${fmt(c.total)}</span>
+          <span class="cat-rank-pct">${fmtPct(pct)}</span></button>`;
+      }).join("")}</div>
+      ${cats.length > 5 ? `<button class="btn-link" id="dash-cats-toggle" type="button">${dashCatsTudo ? "Mostrar menos" : `Ver todas as ${cats.length} categorias`}</button>` : ""}
+    </section>`;
+    };
+
+    const modSaude = () => {
+      const comprometimento = rec > 0 ? Math.round((des / rec) * 1000) / 10 : null;
+      const livre = rec > 0 ? Math.round(((rec - des) / rec) * 1000) / 10 : null;
+      const desRecorrentes = C.totalDespesas(d.despesas.filter((x) => x.recorrente), inicio, fim);
+      const partRecorrentes = des > 0 ? Math.round((desRecorrentes / des) * 1000) / 10 : null;
+      const metasConcluidas = metasProg.filter((p) => p.percentual >= 100).length;
+      const melhorMeta = metasProg.slice().sort((a, b) => b.percentual - a.percentual)[0];
+      const insights = [];
+      if (nVencidas > 0) insights.push({ nivel: "prioridade", ic: "relogio", pagina: "despesas", acao: "Ver despesas",
+        html: `Você tem <b>${nVencidas} despesa${nVencidas > 1 ? "s" : ""} vencida${nVencidas > 1 ? "s" : ""}</b> somando <b>${fmt(C.round2(urgentes.filter((x) => x.vencimento < hojeStr).reduce((a, x) => a + Number(x.valor || 0), 0)))}</b>. Regularize para não virar juros.` });
+      if (rec > 0 && des > rec) insights.push({ nivel: "prioridade", ic: "despesas",
+        html: `As despesas do período superaram as receitas em <b>${fmt(C.round2(des - rec))}</b> — o resultado está negativo.` });
+      const vDes = variacaoPct(des, prevDes);
+      if (vDes !== null && vDes >= 10) insights.push({ nivel: "atencao", ic: "relatorios", pagina: "despesas", acao: "Ver despesas",
+        html: `Suas despesas subiram <b>${fmtPct(vDes)}</b> em relação ao período anterior: de <b>${fmt(prevDes)}</b> para <b>${fmt(des)}</b>.` });
+      const vRec = variacaoPct(rec, prevRec);
+      if (vRec !== null && vRec <= -10) insights.push({ nivel: "atencao", ic: "receitas",
+        html: `Suas receitas caíram <b>${fmtPct(Math.abs(vRec))}</b> em relação ao período anterior: de <b>${fmt(prevRec)}</b> para <b>${fmt(rec)}</b>.` });
+      if (comprometimento !== null && comprometimento >= 80) insights.push({ nivel: "atencao", ic: "relatorios",
+        html: `<b>${fmtPct(comprometimento)}</b> da sua receita do período já está comprometida com despesas.` });
+      if (cats.length && des > 0) {
+        const top = cats[0];
+        const pctTop = Math.round((top.total / des) * 1000) / 10;
+        if (pctTop >= 40) insights.push({ nivel: "atencao", ic: "despesas", pagina: "despesas", acao: "Ver despesas",
+          html: `A categoria <b>${esc(top.categoria)}</b> concentra <b>${fmtPct(pctTop)}</b> das despesas do período (<b>${fmt(top.total)}</b>).` });
+      }
+      const semCat = cats.find((c) => c.categoria === "Sem categoria");
+      if (semCat && semCat.total > 0) insights.push({ nivel: "info", ic: "despesas", pagina: "despesas", acao: "Organizar",
+        html: `<b>${fmt(semCat.total)}</b> em despesas estão <b>sem categoria</b> (${fmtPct(Math.round((semCat.total / des) * 1000) / 10)} do total) — classificar melhora esta análise.` });
+      if (melhorMeta && melhorMeta.percentual >= 100) insights.push({ nivel: "info", ic: "metas", pagina: "metas", acao: "Ver metas",
+        html: `A meta <b>${esc(melhorMeta.meta.nome)}</b> está concluída: <b>${fmt(melhorMeta.acumulado)}</b> de ${fmt(melhorMeta.objetivo)}.` });
+      else if (melhorMeta && melhorMeta.percentual >= 90) insights.push({ nivel: "info", ic: "metas", pagina: "metas", acao: "Ver metas",
+        html: `A meta <b>${esc(melhorMeta.meta.nome)}</b> está em <b>${fmtPct(melhorMeta.percentual)}</b> — faltam <b>${fmt(melhorMeta.restante)}</b> para concluir.` });
+      const pesoNivel = { prioridade: 0, atencao: 1, info: 2 };
+      insights.sort((a, b) => pesoNivel[a.nivel] - pesoNivel[b.nivel]);
+      const ind = (rotulo, valor, extra) => `
+        <div class="saude-ind"><div class="rotulo">${rotulo}</div>
+          <div class="valor">${valor}</div><div class="extra">${extra}</div></div>`;
+      return `<section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("escudo", 18)} Saúde financeira <span class="sub">(em ${esc(per.rotulo)})</span></h3></div>
+      <div class="saude-inds">
+        ${ind("Comprometimento da receita", comprometimento === null ? "Indisponível" : fmtPct(comprometimento),
+          comprometimento === null ? "sem receitas no período para calcular" : `despesas de ${fmt(des)} sobre receitas de ${fmt(rec)}`)}
+        ${ind("Receita não comprometida", livre === null ? "Indisponível" : fmtPct(livre),
+          livre === null ? "sem receitas no período para calcular" : `resultado de ${fmt(resultado)} no período`)}
+        ${ind("Despesas recorrentes", partRecorrentes === null ? "Indisponível" : fmtPct(partRecorrentes),
+          partRecorrentes === null ? "sem despesas no período" : `${fmt(desRecorrentes)} em despesas marcadas como recorrentes`)}
+        ${ind("Metas financeiras", metasProg.length ? `${metasConcluidas} de ${metasProg.length} concluídas` : "Nenhuma meta",
+          metasProg.length ? (melhorMeta ? `maior progresso: ${esc(melhorMeta.meta.nome)}, ${fmtPct(melhorMeta.percentual)}` : "") : "crie uma meta para acompanhar aqui")}
+      </div>
+      ${insights.length ? `<div class="insights">${insights.slice(0, 5).map((i) => `
+        <div class="insight"><span class="insight-ic">${icone(i.ic, 18)}</span>
+          <span class="tag-nivel ${i.nivel}">${i.nivel === "info" ? "Informativo" : i.nivel === "atencao" ? "Atenção" : "Prioridade"}</span>
+          <p>${i.html}</p>
+          ${i.pagina ? `<button class="btn-link" type="button" data-insight-nav="${i.pagina}">${i.acao || "Ver"} →</button>` : ""}
+        </div>`).join("")}</div>`
+      : '<div class="vazio">Sem alertas nem destaques neste período. Quando houver algo que mereça atenção, aparece aqui.</div>'}
+    </section>`;
+    };
+
+    const modCartoes = () => {
+      if (!cartoesResumo.length) {
+        return `<section class="painel"><div class="painel-cab">
+          <h3 class="painel-tit">${icone("cartoes", 18)} Cartões de crédito</h3></div>
+          <div class="vazio">Nenhum cartão cadastrado ainda. Registre um cartão para acompanhar faturas e limite por aqui.<br>
+          <button class="btn btn-painel btn-pequeno" type="button" data-nav="cartoes">Adicionar um cartão</button></div></section>`;
+      }
+      const faturaTotal = C.round2(cartoesResumo.reduce((a, x) => a + x.fatura, 0));
+      const usadoTotal = C.round2(cartoesResumo.reduce((a, x) => a + x.usado, 0));
+      const dispTotal = C.round2(cartoesResumo.reduce((a, x) => a + x.disp, 0));
+      const limiteTotal = C.round2(cartoesResumo.reduce((a, x) => a + Number(x.cartao.limite_total), 0));
+      return `<section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("cartoes", 18)} Cartões de crédito</h3>
+        <button class="btn-link" type="button" data-nav="cartoes">Ver cartões →</button></div>
+      <div class="extrato extrato-compacto extrato-3">
+        <div class="extrato-item"><div class="rotulo">Faturas estimadas do mês</div><div class="valor">${fmt(faturaTotal)}</div>
+          <div class="extra">parcelas que caem neste mês</div></div>
+        <div class="extrato-item"><div class="rotulo">Limite usado</div><div class="valor negativo">${fmt(usadoTotal)}</div>
+          <div class="extra">de ${fmt(limiteTotal)} de limite total</div></div>
+        <div class="extrato-item"><div class="rotulo">Limite disponível</div><div class="valor positivo">${fmt(dispTotal)}</div>
+          <div class="extra">não entra no saldo — é crédito</div></div>
+      </div>
+      ${cartoesResumo.map((x) => `
+        <div class="meta-resumo">
+          <div class="meta-topo"><b>${esc(x.cartao.nome)}</b>
+            <span>fatura do mês ${fmt(x.fatura)} · fecha dia ${x.cartao.dia_fechamento} · vence dia ${x.cartao.dia_vencimento}</span></div>
+          <div class="progresso"><div style="width:${x.pct}%"></div></div>
+          <div class="mov-txt"><span>usado ${fmt(x.usado)} de ${fmt(x.cartao.limite_total)} (${fmtPct(x.pct)}) · disponível ${fmt(x.disp)}</span></div>
+        </div>`).join("")}
+    </section>`;
+    };
+
+    const modVencimentos = () => {
+      const itens = [];
+      C.contasAVencer(d, 30, hoje).forEach((x) => itens.push({
+        data: x.vencimento, titulo: x.descricao,
+        detalhe: x.vencimento < hojeStr ? `venceu em ${fmtData(x.vencimento)}` : `vence em ${fmtData(x.vencimento)}`,
+        valor: x.valor, estado: x.vencimento < hojeStr ? "vencida" : "pendente", pagina: "despesas",
+      }));
+      cartoesResumo.forEach((rc) => {
+        if (rc.fatura <= 0) return;
+        const venc = proximoVencimentoCartao(rc.cartao, hoje);
+        if (diffDias(hojeStr, venc) > 30) return;
+        itens.push({ data: venc, titulo: `Fatura do cartão ${rc.cartao.nome}`,
+          detalhe: `vence em ${fmtData(venc)}`, valor: rc.fatura, estado: "pendente", pagina: "cartoes" });
+      });
+      itens.sort((a, b) => (a.data < b.data ? -1 : 1));
+      const lista = itens.slice(0, 8);
+      return `<section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("calendario", 18)} Contas a pagar e receber <span class="sub">(vencidos e próximos 30 dias)</span></h3></div>
+      ${lista.length ? `<div class="venc-lista">${lista.map((i) => `
+        <button type="button" class="venc-item" data-nav="${i.pagina}">
+          <span class="venc-desc"><b>${esc(i.titulo)}</b><span>${esc(i.detalhe)}</span></span>
+          <span class="tag ${i.estado === "vencida" ? "tag-vencida" : "tag-pendente-v"}">${i.estado === "vencida" ? "Vencida" : "Pendente"}</span>
+          <span class="venc-valor">${fmt(i.valor)}</span>
+        </button>`).join("")}</div>`
+      : '<div class="vazio">Nenhuma conta vencida nem vencimento nos próximos 30 dias.</div>'}
+    </section>`;
+    };
+
+    const modMetas = () => `
+    <section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("metas", 18)} Metas financeiras</h3>
+        ${metasProg.length ? '<button class="btn-link" type="button" data-nav="metas">Ver todas →</button>' : ""}</div>
+      ${metasProg.length ? metasProg.map((p) => `
+        <div class="meta-item">
+          <div class="meta-linha">
+            <span style="display:flex;align-items:center;gap:.6rem;min-width:0"><span class="mov-ic">${icone("metas", 17)}</span><b>${esc(p.meta.nome)}</b></span>
+            <span class="meta-pct">${fmtPct(p.percentual)}</span></div>
+          <div class="progresso"><div style="width:${p.percentual}%"></div></div>
+          <div class="mov-txt"><span>${fmt(p.acumulado)} de ${fmt(p.objetivo)}${p.restante > 0 ? ` · faltam ${fmt(p.restante)}` : " · concluída"}</span></div>
+        </div>`).join("")
+      : '<div class="vazio">Nenhuma meta criada ainda. Uma meta transforma a sobra do mês em objetivo com valor e acompanhamento.<br><button class="btn btn-painel btn-pequeno" type="button" data-nav="metas">Criar a primeira meta</button></div>'}
+    </section>`;
+
+    const modMovs = () => `
+    <section class="painel">
+      <div class="painel-cab"><h3 class="painel-tit">${icone("relogio", 18)} Últimas movimentações <span class="sub">(em ${esc(per.rotulo)})</span></h3>
+        <button class="btn-link" type="button" data-nav="relatorios">Listagem completa →</button></div>
+      <div class="mov-ferramentas">
+        <div class="campo campo-busca"><label for="dash-mov-busca">Buscar</label>
+          <input type="search" id="dash-mov-busca" placeholder="Buscar por descrição ou categoria" value="${esc(dashMovBusca)}"></div>
+        <div class="seg-ctrl" role="group" aria-label="Filtrar movimentações">
+          ${[["todas", "Todas"], ["receita", "Receitas"], ["despesa", "Despesas"]].map(([v, r]) =>
+            `<button type="button" data-mov-filtro="${v}" class="${dashMovFiltro === v ? "ativo" : ""}">${r}</button>`).join("")}
+        </div>
+      </div>
+      <div id="dash-movs-corpo"></div>
+    </section>`;
+
+    pag.innerHTML = `
+    <div class="dash-topo">
+      <div>
+        <h2>Visão geral</h2>
+        <p class="dash-saudacao">Olá${primeiroNome ? ", " + esc(primeiroNome) : ""}. Aqui está a sua central financeira.</p>
+        <p class="data">${dataExtenso}</p>
+      </div>
+      <div class="dash-topo-dir">
+        <button class="btn-topo" id="dash-privacidade" type="button" aria-pressed="${privacidadeValores ? "true" : "false"}"
+          aria-label="${privacidadeValores ? "Mostrar valores" : "Ocultar valores"}" title="${privacidadeValores ? "Mostrar valores" : "Ocultar valores"}">
+          ${icone(privacidadeValores ? "olho-fechado" : "olho", 20)}</button>
+        <button class="btn-topo" id="dash-sino" type="button" aria-haspopup="true" aria-expanded="false"
+          aria-label="Notificações${naoLidas ? `, ${naoLidas} não lidas` : ""}" title="Notificações">
+          ${icone("sino", 20)}${naoLidas ? `<span class="notif-badge">${naoLidas}</span>` : ""}</button>
+        <button class="avatar-btn" id="dash-avatar" type="button" aria-haspopup="true" aria-expanded="false"
+          aria-label="Menu do perfil" title="Perfil">${esc(iniciais)}</button>
+        <div class="menu-suspenso" id="dash-notif-menu" hidden>
+          <div class="ms-cab"><b>Notificações</b>
+            ${notificacoes.length ? '<button class="btn-link" id="dash-notif-lidas" type="button">Marcar todas como lidas</button>' : ""}</div>
+          ${notificacoes.length ? notificacoes.map((n) => `
+            <button type="button" class="notif-item ${lidas.has(n.id) ? "" : "nao-lida"}" data-notif="${n.id}" data-notif-pagina="${n.pagina}">
+              <span class="tag-nivel ${n.nivel}">${n.nivel === "info" ? "Info" : n.nivel === "atencao" ? "Atenção" : "Prioridade"}</span>
+              <span class="n-txt"><b>${esc(n.titulo)}</b><span>${esc(n.texto)}</span></span>
+            </button>`).join("")
+          : '<div class="vazio" style="margin:.4rem">Nenhuma notificação por aqui. Vencimentos, faturas e metas concluídas aparecem neste sino.</div>'}
+        </div>
+        <div class="menu-suspenso" id="dash-perfil-menu" hidden style="width:min(280px,calc(100vw - 24px))">
+          <div class="perfil-cab-menu"><b>${esc(S.profile?.nome || "Minha conta")}</b>
+            <span>${esc(S.profile?.email || "")}${S.profile?.email ? " · " : ""}Plano ${esc(S.profile?.plano || "essencial")}</span></div>
+          <button type="button" class="perfil-item" data-nav="config">${icone("config", 18)} Configurações</button>
+          ${S.modo === "supabase" ? `<button type="button" class="perfil-item" id="dash-sair">${icone("sair", 18)} Sair da conta</button>` : ""}
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-barra">
+      <div class="dash-periodo">
+        <div class="campo"><label for="dash-periodo">Período</label>
           <select id="dash-periodo">
             <option value="mes" ${dashPeriodo === "mes" ? "selected" : ""}>Mês atual</option>
             <option value="anterior" ${dashPeriodo === "anterior" ? "selected" : ""}>Mês anterior</option>
             <option value="3meses" ${dashPeriodo === "3meses" ? "selected" : ""}>Últimos 3 meses</option>
-            <option value="ano" ${dashPeriodo === "ano" ? "selected" : ""}>Este ano</option>
+            <option value="6meses" ${dashPeriodo === "6meses" ? "selected" : ""}>Últimos 6 meses</option>
+            <option value="ano" ${dashPeriodo === "ano" ? "selected" : ""}>Ano atual</option>
+            <option value="personalizado" ${dashPeriodo === "personalizado" ? "selected" : ""}>Personalizado</option>
           </select></div>
-        <button class="btn btn-verde" id="dash-nova">${icone("mais", 16)} Nova movimentação</button>
+        ${dashPeriodo === "personalizado" ? `
+        <div class="campo campo-data"><label for="dash-ini">De</label>
+          <input type="date" id="dash-ini" value="${esc(dashIni)}"></div>
+        <div class="campo campo-data"><label for="dash-fim">Até</label>
+          <input type="date" id="dash-fim" value="${esc(dashFim)}"></div>` : ""}
+        ${periodoInvalido ? '<p class="erro-periodo">Período personalizado incompleto ou invertido — exibindo o mês atual. Escolha a data inicial e a final para aplicar.</p>' : ""}
+      </div>
+      <div class="dash-acoes-rapidas">
+        <button class="btn btn-contorno" id="dash-personalizar" type="button">${icone("ajustes", 16)} Personalizar dashboard</button>
+        <button class="btn btn-painel" id="dash-nova-despesa" type="button">Nova despesa</button>
+        <button class="btn btn-verde" id="dash-nova-receita" type="button">Nova receita</button>
       </div>
     </div>
 
@@ -1100,111 +1602,232 @@
 
     ${bannerFaturaHTML()}
 
-    <section class="saldo-hero" aria-label="Saldo total e indicadores do período">
-      <div class="rotulo">Saldo Total</div>
-      <div class="saldo-valor" data-kpi="saldo">${fmt(saldo)}</div>
-      <div class="saldo-var">${varExtra(varSaldo)}</div>
-      <div class="saldo-inds">
-        <div class="saldo-ind" data-kpi="receitas"><div class="rotulo">${rotuloMesOuPeriodo("Receitas")}</div>
-          <div class="valor positivo">${fmt(rec)}</div>
-          <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_receitas_pct) : varExtraPeriodo}</div></div>
-        <div class="saldo-ind" data-kpi="despesas"><div class="rotulo">${rotuloMesOuPeriodo("Despesas")}</div>
-          <div class="valor negativo">${fmt(des)}</div>
-          <div class="extra">${dashPeriodo === "mes" ? varExtra(comp.variacao_despesas_pct, false) : varExtraPeriodo}</div></div>
-        <div class="saldo-ind" data-kpi="resultado"><div class="rotulo">${rotuloMesOuPeriodo("Saldo")}</div>
-          <div class="valor ${resultado >= 0 ? "positivo" : "negativo"}">${fmt(resultado)}</div>
-          <div class="extra">${dashPeriodo === "mes" ? varExtra(varResultado) : varExtraPeriodo}</div></div>
+    <section class="painel-fin" aria-label="Painel financeiro">
+      <div class="fin-saldo">
+        <div class="rotulo">${icone("carteira", 15)} Saldo total <span style="text-transform:none;letter-spacing:0">(posição atual)</span></div>
+        <div class="valor" data-kpi="saldo">${fmt(saldo)}</div>
+        <div class="fin-comp">${varSaldo === null
+          ? "sem base de comparação no mês anterior"
+          : `<span class="${varSaldo >= 0 ? "positivo" : "negativo"}"><b>${varSaldo > 0 ? "↑" : varSaldo < 0 ? "↓" : "→"} ${varSaldo > 0 ? "+" : ""}${fmtPct(varSaldo)}</b></span> vs. fim do mês anterior`}</div>
       </div>
+      <div class="fin-ind" data-kpi="receitas"><div class="rotulo">Receitas do período</div>
+        <div class="valor positivo">${fmt(rec)}</div>
+        <div class="fin-comp">${compHTML(rec, prevRec, true)}</div></div>
+      <div class="fin-ind" data-kpi="despesas"><div class="rotulo">Despesas do período</div>
+        <div class="valor negativo">${fmt(des)}</div>
+        <div class="fin-comp">${compHTML(des, prevDes, false)}</div></div>
+      <div class="fin-ind" data-kpi="resultado"><div class="rotulo">Resultado do período</div>
+        <div class="valor ${resultado >= 0 ? "positivo" : "negativo"}">${fmt(resultado)}</div>
+        <div class="fin-comp">${compHTML(resultado, prevRes, true)}</div></div>
+      ${semBase ? '<p class="fin-nota">Comparação parcial: o período anterior equivalente não tem base suficiente para todos os indicadores — nada foi estimado.</p>' : ""}
     </section>
 
-    <div class="grid-evo">
-      <section class="painel">
-        <div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Evolução Financeira</h3>
-          ${temSerie ? '<div class="legenda-inline"><span><i class="leg-cor leg-rec"></i>Receitas</span><span><i class="leg-cor" style="background:var(--suave)"></i>Despesas</span></div>' : ""}</div>
-        ${graficoEvolucaoSVG(serie)}</section>
-      <section class="painel">
-        <div class="painel-cab"><h3 class="painel-tit">${icone("despesas", 18)} Despesas por Categoria</h3></div>
-        ${graficoDonutSVG(cats, des)}</section>
-    </div>
+    <div class="dash-grid">
+      ${vis.evolucao ? moduloSeguro(vis.categorias ? 8 : 12, modEvolucao) : ""}
+      ${vis.categorias ? moduloSeguro(vis.evolucao ? 4 : 12, modCategorias) : ""}
+      ${vis.saude ? moduloSeguro(12, modSaude) : ""}
+      ${vis.cartoes ? moduloSeguro(vis.vencimentos ? 6 : 12, modCartoes) : ""}
+      ${vis.vencimentos ? moduloSeguro(vis.cartoes ? 6 : 12, modVencimentos) : ""}
+      ${vis.metas ? moduloSeguro(12, modMetas) : ""}
+      ${vis.movimentacoes ? moduloSeguro(12, modMovs) : ""}
+    </div>`;
 
-    ${insights.length ? `<section class="painel"><div class="painel-cab"><h3 class="painel-tit">${icone("relatorios", 18)} Insights do período</h3></div>
-      <div class="insights">${insights.map((i) => `
-        <div class="insight"><span class="insight-ic">${icone(i.ic, 18)}</span><p>${i.html}</p></div>`).join("")}
-      </div></section>` : ""}
+    // ---------- Ligações ----------
+    $$("[data-dash-repetir]", pag).forEach((b) => b.addEventListener("click", () => renderDashboard()));
+    $$("[data-nav]", pag).forEach((b) => b.addEventListener("click", () => navegar(b.dataset.nav)));
+    $$("[data-insight-nav]", pag).forEach((b) => b.addEventListener("click", () => navegar(b.dataset.insightNav)));
+    $$("[data-cat-rank]", pag).forEach((b) => b.addEventListener("click", () => navegar("despesas")));
+    const catsToggle = $("#dash-cats-toggle");
+    if (catsToggle) catsToggle.addEventListener("click", () => { dashCatsTudo = !dashCatsTudo; renderDashboard(); });
 
-    <section class="painel"><h3>Evolução do patrimônio <span class="sub">(saldo acumulado, 12 meses)</span></h3>
-      ${graficoLinhaSVG(evo)}</section>
+    $("#dash-periodo").addEventListener("change", (ev) => {
+      dashPeriodo = ev.target.value;
+      if (dashPeriodo === "personalizado" && (!dashIni || !dashFim)) {
+        dashIni = per.inicio; dashFim = per.fim;
+      }
+      renderDashboard();
+    });
+    const inpIni = $("#dash-ini"), inpFim = $("#dash-fim");
+    if (inpIni) inpIni.addEventListener("change", () => { dashIni = inpIni.value; renderDashboard(); });
+    if (inpFim) inpFim.addEventListener("change", () => { dashFim = inpFim.value; renderDashboard(); });
 
-    <div class="grid2">
-      <section class="painel">
-        <div class="painel-cab"><h3 class="painel-tit">${icone("relogio", 18)} Últimas Movimentações</h3>
-          ${movs.length ? '<button class="btn-link" id="dash-ver-todas" type="button">Ver todas →</button>' : ""}</div>
-        ${movs.length ? `<div class="mov-lista">${movs.slice(0, 6).map((m) => `
-          <div class="mov-item">
-            <span class="mov-ic ${m.tipo === "receita" ? "rec" : "des"}">${icone(m.tipo === "receita" ? "seta-cima" : "seta-baixo", 17)}</span>
-            <div class="mov-txt"><b>${esc(m.descricao)}</b><span>${esc(nomeCategoria(m.categoria_id))} • ${rotuloDia(m.data)}</span></div>
-            <span class="mov-valor ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}</span>
-          </div>`).join("")}</div>`
-        : '<div class="vazio">Nenhuma movimentação por aqui ainda. Use o botão "Nova movimentação" para registrar a primeira.</div>'}
-      </section>
-      <section class="painel"><h3>Próximos vencimentos <span class="sub">(30 dias)</span></h3>
-        ${vencer.length ? `<div class="tabela-wrap"><table><thead><tr><th>Vencimento</th><th>Descrição</th><th class="num">Valor</th></tr></thead>
-        <tbody>${vencer.map((x) => `<tr>
-          <td>${fmtData(x.vencimento)}</td><td>${esc(x.descricao)}</td>
-          <td class="num">${fmt(x.valor)}</td></tr>`).join("")}</tbody></table></div>`
-        : '<div class="vazio">Nenhuma conta pendente com vencimento nos próximos 30 dias.</div>'}
-      </section>
-    </div>
+    $("#dash-nova-receita").addEventListener("click", () => abrirNovaMovimentacao("receita"));
+    $("#dash-nova-despesa").addEventListener("click", () => abrirNovaMovimentacao("despesa"));
+    $("#dash-personalizar").addEventListener("click", abrirPersonalizarDash);
 
-    <section class="painel"><h3>Resumo de cartões</h3>
-      ${cartoesResumo.length ? `
-      <div class="extrato extrato-compacto">
-        <div class="extrato-item"><div class="rotulo">Faturas estimadas do mês</div><div class="valor">${fmt(faturaCartoes)}</div>
-          <div class="extra">parcelas que caem neste mês, todos os cartões</div></div>
-        <div class="extrato-item"><div class="rotulo">Limite usado</div><div class="valor negativo">${fmt(usadoCartoes)}</div>
-          <div class="extra">de ${fmt(limiteCartoes)} de limite total</div></div>
-        <div class="extrato-item"><div class="rotulo">Limite disponível</div><div class="valor positivo">${fmt(dispCartoes)}</div>
-          <div class="extra">soma de todos os cartões</div></div>
-      </div>
-      ${cartoesResumo.map((x) => `
-        <div class="meta-resumo">
-          <div class="meta-topo">
-            <b>${esc(x.cartao.nome)}</b><span>fatura do mês ${fmt(x.fatura)} · vence dia ${x.cartao.dia_vencimento} · ${String(x.pct).replace(".", ",")}% do limite usado</span></div>
-          <div class="progresso"><div style="width:${x.pct}%"></div></div>
-        </div>`).join("")}
-      <div class="form-acoes"><button class="btn btn-painel btn-pequeno" id="dash-ver-cartoes" type="button">Ver cartões</button></div>`
-      : '<div class="vazio">Nenhum cartão cadastrado ainda. Registre um cartão para acompanhar faturas e limite por aqui.<br><button class="btn btn-painel btn-pequeno" id="dash-criar-cartao" type="button">Adicionar um cartão</button></div>'}
-    </section>
+    const btnPriv = $("#dash-privacidade");
+    if (btnPriv) btnPriv.addEventListener("click", () => {
+      privacidadeValores = !privacidadeValores;
+      try { localStorage.setItem("poupai_privacidade_v1", privacidadeValores ? "1" : "0"); } catch (e) { /* ok */ }
+      navegar(paginaAtual);
+    });
+    const sino = $("#dash-sino");
+    if (sino) sino.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const menu = $("#dash-notif-menu");
+      const abrir = menu && menu.hidden;
+      fecharMenusDash();
+      if (menu && abrir) { menu.hidden = false; sino.setAttribute("aria-expanded", "true"); }
+      else sino.setAttribute("aria-expanded", "false");
+    });
+    const avatarBtn = $("#dash-avatar");
+    if (avatarBtn) avatarBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const menu = $("#dash-perfil-menu");
+      const abrir = menu && menu.hidden;
+      fecharMenusDash();
+      if (menu && abrir) { menu.hidden = false; avatarBtn.setAttribute("aria-expanded", "true"); }
+      else avatarBtn.setAttribute("aria-expanded", "false");
+    });
+    $$("[data-notif]", pag).forEach((b) => b.addEventListener("click", () => {
+      marcarNotifLidas([b.dataset.notif]);
+      fecharMenusDash();
+      navegar(b.dataset.notifPagina);
+    }));
+    const btnLidas = $("#dash-notif-lidas");
+    if (btnLidas) btnLidas.addEventListener("click", () => {
+      marcarNotifLidas(notificacoes.map((n) => n.id));
+      renderDashboard();
+    });
+    const btnSairDash = $("#dash-sair");
+    if (btnSairDash) btnSairDash.addEventListener("click", () => {
+      const original = $("#btn-sair");
+      if (original) original.click();
+    });
 
-    <section class="painel">
-      <div class="painel-cab"><h3 class="painel-tit">${icone("metas", 18)} Metas Financeiras</h3>
-        ${metas.length ? '<button class="btn-link" id="dash-ver-metas" type="button">Ver todas →</button>' : ""}</div>
-      ${metas.length ? metas.map((p) => `
-        <div class="meta-item">
-          <div class="meta-linha">
-            <span style="display:flex;align-items:center;gap:.6rem;min-width:0"><span class="mov-ic">${icone("metas", 17)}</span><b>${esc(p.meta.nome)}</b></span>
-            <span class="meta-pct">${String(p.percentual).replace(".", ",")}%</span></div>
-          <div class="progresso"><div style="width:${p.percentual}%"></div></div>
-          <div class="mov-txt"><span>${fmt(p.acumulado)} / ${fmt(p.objetivo)}</span></div>
-        </div>`).join("")
-      : '<div class="vazio">Nenhuma meta criada ainda. Uma meta transforma a sobra do mês em objetivo com data.<br><button class="btn btn-painel btn-pequeno" id="dash-criar-meta" type="button">Criar a primeira meta</button></div>'}
-    </section>`;
-
-    const dashCriarMeta = $("#dash-criar-meta");
-    if (dashCriarMeta) dashCriarMeta.addEventListener("click", () => navegar("metas"));
-    const dashVerMetas = $("#dash-ver-metas");
-    if (dashVerMetas) dashVerMetas.addEventListener("click", () => navegar("metas"));
-    const dashVerTodas = $("#dash-ver-todas");
-    if (dashVerTodas) dashVerTodas.addEventListener("click", () => navegar("relatorios"));
-    const dashVerCartoes = $("#dash-ver-cartoes");
-    if (dashVerCartoes) dashVerCartoes.addEventListener("click", () => navegar("cartoes"));
-    const dashCriarCartao = $("#dash-criar-cartao");
-    if (dashCriarCartao) dashCriarCartao.addEventListener("click", () => navegar("cartoes"));
-    $("#dash-periodo").addEventListener("change", (ev) => { dashPeriodo = ev.target.value; renderDashboard(); });
-    $("#dash-nova").addEventListener("click", abrirNovaMovimentacao);
     const alerta = $("#dash-alerta");
     if (alerta) alerta.addEventListener("click", () => navegar("despesas"));
     ligarBannerFatura();
+
+    // Gráfico: modo e séries atualizam SÓ o corpo do gráfico.
+    $$("[data-modo-graf]", pag).forEach((b) => b.addEventListener("click", () => {
+      dashGrafico = b.dataset.modoGraf;
+      $$("[data-modo-graf]", pag).forEach((x) => x.classList.toggle("ativo", x === b));
+      atualizarGraficoDash();
+    }));
+    $$("[data-serie]", pag).forEach((b) => b.addEventListener("click", () => {
+      const chave = b.dataset.serie;
+      dashSeries[chave] = !dashSeries[chave];
+      b.classList.toggle("desligada", !dashSeries[chave]);
+      b.setAttribute("aria-pressed", dashSeries[chave] ? "true" : "false");
+      atualizarGraficoDash();
+    }));
+
+    // Movimentações: busca com debounce e filtro atualizam SÓ a lista.
+    const busca = $("#dash-mov-busca");
+    if (busca) {
+      let timerBusca = null;
+      busca.addEventListener("input", () => {
+        clearTimeout(timerBusca);
+        timerBusca = setTimeout(() => {
+          dashMovBusca = busca.value;
+          dashMovLimite = 8;
+          atualizarMovsDash();
+        }, 250);
+      });
+    }
+    $$("[data-mov-filtro]", pag).forEach((b) => b.addEventListener("click", () => {
+      dashMovFiltro = b.dataset.movFiltro;
+      dashMovLimite = 8;
+      $$("[data-mov-filtro]", pag).forEach((x) => x.classList.toggle("ativo", x === b));
+      atualizarMovsDash();
+    }));
+    atualizarMovsDash();
+  }
+
+  function atualizarGraficoDash() {
+    const corpo = $("#dash-graf-corpo");
+    if (!corpo || !dashCtx) return;
+    corpo.innerHTML = graficoDashSVG(dashCtx.baldes, dashGrafico, dashSeries) +
+      tabelaDashHTML(dashCtx.baldes, dashSeries);
+  }
+
+  function atualizarMovsDash() {
+    const corpo = $("#dash-movs-corpo");
+    if (!corpo || !dashCtx) return;
+    const hojeStr = dashCtx.hojeStr;
+    const termo = norm(dashMovBusca);
+    const filtradas = dashCtx.movsPeriodo.filter((m) =>
+      (dashMovFiltro === "todas" || m.tipo === dashMovFiltro) &&
+      (!termo || norm(m.descricao).includes(termo) || norm(nomeCategoria(m.categoria_id)).includes(termo)));
+    const visiveis = filtradas.slice(0, dashMovLimite);
+    const situacao = (m) => {
+      if (m.tipo === "receita") return '<span class="tag tag-tipo">Receita</span>';
+      if (m.paga) return '<span class="tag tag-paga-v">Paga</span>';
+      if (m.vencimento && m.vencimento < hojeStr) return '<span class="tag tag-vencida">Vencida</span>';
+      return '<span class="tag tag-pendente-v">Pendente</span>';
+    };
+    corpo.innerHTML = !filtradas.length
+      ? `<div class="vazio">${dashCtx.movsPeriodo.length
+          ? "Nenhuma movimentação bate com a busca ou o filtro neste período."
+          : "Nenhuma movimentação neste período. Use Nova receita ou Nova despesa para registrar a primeira."}</div>`
+      : `<div class="tabela-wrap"><table class="mov-tabela"><thead><tr>
+          <th>Data</th><th>Descrição</th><th class="col-cat">Categoria</th><th>Situação</th><th class="num">Valor</th></tr></thead>
+        <tbody>${visiveis.map((m) => `
+          <tr data-mov-ir="${m.tipo === "receita" ? "receitas" : "despesas"}" title="Abrir em ${m.tipo === "receita" ? "Receitas" : "Despesas"}">
+            <td>${fmtData(m.data)}</td>
+            <td>${esc(m.descricao)}</td>
+            <td class="col-cat">${esc(nomeCategoria(m.categoria_id))}</td>
+            <td>${situacao(m)}</td>
+            <td class="num ${m.tipo === "receita" ? "positivo" : "negativo"}">${m.tipo === "receita" ? "+" : "−"} ${fmt(m.valor)}</td>
+          </tr>`).join("")}</tbody></table></div>
+        <div class="fin-comp" style="margin-top:.6rem">Mostrando ${visiveis.length} de ${filtradas.length} movimentações do período.
+          ${filtradas.length > visiveis.length ? '<button class="btn-link" id="dash-movs-mais" type="button">Mostrar mais</button>' : ""}</div>`;
+    $$("[data-mov-ir]", corpo).forEach((tr) =>
+      tr.addEventListener("click", () => navegar(tr.dataset.movIr)));
+    const mais = $("#dash-movs-mais", corpo);
+    if (mais) mais.addEventListener("click", () => { dashMovLimite += 8; atualizarMovsDash(); });
+  }
+
+  // Personalização: interruptores dos módulos opcionais reais. Salva
+  // por usuário nas configurações existentes (saveConfig → tabela
+  // configuracoes / localStorage no modo local), sem tabela nova.
+  function abrirPersonalizarDash() {
+    const modal = $("#modal");
+    if (!modal) return;
+    const vis = dashModulosVisiveis();
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Personalizar dashboard">
+      <div class="modal-cab"><h3>Personalizar dashboard</h3>
+        <button class="btn-icone" id="pers-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <p class="texto-nota" style="margin-bottom:.6rem">Escolha os módulos exibidos. Cabeçalho, período e painel financeiro são fixos. A preferência fica salva na sua conta.</p>
+      <form id="form-pers">
+        ${MODULOS_DASH.map(([id, nome]) => `
+        <label class="pers-item"><input type="checkbox" name="mod-${id}" ${vis[id] ? "checked" : ""}><span>${nome}</span></label>`).join("")}
+        <div class="form-acoes">
+          <button class="btn btn-verde" type="submit">Salvar</button>
+          <button class="btn btn-painel" type="button" id="pers-padrao">Restaurar padrão</button>
+          <button class="btn btn-painel" type="button" id="pers-cancelar">Cancelar</button>
+        </div>
+      </form>
+    </div></div>`;
+    const fechar = () => fecharModal();
+    $("#pers-fechar").addEventListener("click", fechar);
+    $("#pers-cancelar").addEventListener("click", fechar);
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    $("#pers-padrao").addEventListener("click", async () => {
+      const padrao = {};
+      MODULOS_DASH.forEach(([id]) => { padrao[id] = true; });
+      try { await S.saveConfig("dash_modulos", JSON.stringify(padrao)); } catch (e) { tratarErro(e); return; }
+      fecharModal();
+      renderDashboard();
+      mensagem("Dashboard restaurado para o padrão.");
+    });
+    $("#form-pers").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const liberar = ocuparBotao(ev.target);
+      const fd = new FormData(ev.target);
+      const sel = {};
+      MODULOS_DASH.forEach(([id]) => { sel[id] = fd.get("mod-" + id) === "on"; });
+      try {
+        await S.saveConfig("dash_modulos", JSON.stringify(sel));
+        fecharModal();
+        renderDashboard();
+        mensagem("Preferências do dashboard salvas.");
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+    prepararDialogo(modal);
   }
 
   // ---------------- Receitas ----------------
