@@ -141,12 +141,24 @@
   // usado — o app passa os ids das compras de faturas já pagas, para o
   // limite ser liberado pelo pagamento. Sem o conjunto, o cálculo é o de
   // sempre: todas as compras do cartão contam.
-  const totalComprasCartao = (dados, cartaoId, excluirIds) =>
-    soma(dados.compras_cartao.filter((c) => c.cartao_id === cartaoId &&
-      !(excluirIds && excluirIds.has(String(c.id)))), "valor_total");
+  // abatimentos (opcional): Map id -> valor já liberado daquela compra —
+  // as parcelas de meses já pagos de uma compra parcelada. A compra conta
+  // no usado só pelo que falta (valor_total − abatido, nunca abaixo de
+  // zero); as parcelas de meses ainda abertos da mesma compra continuam
+  // contando normalmente. Sem os dois parâmetros opcionais, o resultado é
+  // exatamente o cálculo de sempre (é assim que a PoupaBot chama).
+  function totalComprasCartao(dados, cartaoId, excluirIds, abatimentos) {
+    return round2(dados.compras_cartao
+      .filter((c) => c.cartao_id === cartaoId)
+      .reduce((acc, c) => {
+        if (excluirIds && excluirIds.has(String(c.id))) return acc;
+        const abatido = abatimentos ? Number(abatimentos.get(String(c.id)) || 0) : 0;
+        return acc + Math.max(0, Number(c.valor_total || 0) - abatido);
+      }, 0));
+  }
 
-  function limiteDisponivel(dados, cartao, excluirIds) {
-    return round2(Number(cartao.limite_total) - totalComprasCartao(dados, cartao.id, excluirIds));
+  function limiteDisponivel(dados, cartao, excluirIds, abatimentos) {
+    return round2(Number(cartao.limite_total) - totalComprasCartao(dados, cartao.id, excluirIds, abatimentos));
   }
 
   // ---- Metas (espelho de calculos.py: progresso + previsão por ritmo) ----

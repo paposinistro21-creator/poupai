@@ -761,10 +761,10 @@
     // Resumo de cartões: mesmos cálculos da página de Cartões (GranaCalc) —
     // fatura estimada do mês = parcelas das compras do mês corrente.
     const pMesAtual = C.periodoMes(hoje.getFullYear(), hoje.getMonth() + 1);
-    const liberadas = idsComprasLiberadas();
+    const libDash = liberacaoLimite();
     const cartoesResumo = d.cartoes.map((cartao) => {
-      const usado = C.totalComprasCartao(d, cartao.id, liberadas);
-      const disp = C.limiteDisponivel(d, cartao, liberadas);
+      const usado = C.totalComprasCartao(d, cartao.id, libDash.ids, libDash.abatimentos);
+      const disp = C.limiteDisponivel(d, cartao, libDash.ids, libDash.abatimentos);
       const fatura = C.round2(d.compras_cartao
         .filter((c) => c.cartao_id === cartao.id && c.data_compra >= pMesAtual.inicio && c.data_compra <= pMesAtual.fim)
         .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0));
@@ -1330,7 +1330,7 @@
   function renderCartoes() {
     if (cartaoAba === "faturas") { renderFaturasPorMes(); return; }
     const d = S.dados;
-    const liberadasCartoes = idsComprasLiberadas();
+    const libCartoes = liberacaoLimite();
     const ed = cartaoEditando ? d.cartoes.find((c) => c.id === cartaoEditando) : null;
 
     $("#pagina").innerHTML = `
@@ -1361,8 +1361,8 @@
     </section>
 
     ${d.cartoes.length ? d.cartoes.map((cartao) => {
-      const usado = C.totalComprasCartao(d, cartao.id, liberadasCartoes);
-      const disp = C.limiteDisponivel(d, cartao, liberadasCartoes);
+      const usado = C.totalComprasCartao(d, cartao.id, libCartoes.ids, libCartoes.abatimentos);
+      const disp = C.limiteDisponivel(d, cartao, libCartoes.ids, libCartoes.abatimentos);
       const pct = Math.min(100, Math.round((usado / Number(cartao.limite_total)) * 1000) / 10);
       const compras = d.compras_cartao.filter((c) => c.cartao_id === cartao.id)
         .slice().sort((a, b) => (a.data_compra < b.data_compra ? 1 : -1));
@@ -1531,10 +1531,11 @@
   };
 
   function renderFaturasPorMes() {
-    const historico = lerHistoricoFaturas().slice()
-      .sort((a, b) => (a.mes < b.mes ? 1 : a.mes > b.mes ? -1
-        : nomeCartaoHistorico(a.cartao_id).localeCompare(nomeCartaoHistorico(b.cartao_id), "pt-BR")));
-    const anos = [...new Set(historico.map((e) => e.mes.slice(0, 4)))];
+    // Lista unificada: meses do histórico de importação + meses derivados
+    // das compras reais (ver listarFaturas). A fatura existe para qualquer
+    // mês com compras — importado ou não.
+    const faturas = listarFaturas();
+    const anos = [...new Set(faturas.map((e) => e.mes.slice(0, 4)))];
 
     $("#pagina").innerHTML = `
     <div class="cab-pagina"><div>
@@ -1547,25 +1548,34 @@
 
     ${abasCartoesHTML()}
 
-    ${historico.length ? anos.map((ano) => `
+    ${faturas.length ? anos.map((ano) => `
     <section class="painel fatura-ano">
       <h3>${ano}</h3>
       <div class="fatura-lista">
-        ${historico.filter((e) => e.mes.startsWith(ano)).map((e) => {
+        ${faturas.filter((e) => e.mes.startsWith(ano)).map((e) => {
           const paga = registroFaturaPaga(e.cartao_id, e.mes);
-          const totalVivo = paga ? 0 : totalVivoDaEntrada(e).total;
+          const resolvida = paga ? null : resolverFatura(e.cartao_id, e.mes);
+          const totalVivo = resolvida ? resolvida.total : 0;
+          // Mês importado exibe o total registrado na importação (como
+          // sempre); mês derivado exibe o total vivo das compras — e,
+          // depois de pago, o valor que foi pago.
+          const totalExibido = paga ? Number(paga.valor) || 0
+            : e.derivada ? totalVivo : e.total;
+          const sub = e.derivada
+            ? `${Number(e.itens) || 0} ${Number(e.itens) === 1 ? "lançamento" : "lançamentos"} · fatura montada das suas compras`
+            : `${Number(e.itens) || 0} ${Number(e.itens) === 1 ? "item importado" : "itens importados"} · importada em ${dataImportacaoBR(e.importado_em)}`;
           return `
         <div class="fatura-mes-item">
           <button class="fatura-mes-abrir" type="button" data-fatura-cartao="${esc(e.cartao_id)}" data-fatura-mes="${esc(e.mes)}" aria-label="Ver lançamentos de ${esc(rotuloMesAno(e.mes))} no cartão ${esc(nomeCartaoHistorico(e.cartao_id))}">
             <span class="mov-ic">${icone("calendario", 18)}</span>
             <span class="fatura-mes-txt">
               <b>${esc(rotuloMesAno(e.mes))}</b>
-              <span>${esc(nomeCartaoHistorico(e.cartao_id))} · ${Number(e.itens) || 0} ${Number(e.itens) === 1 ? "item importado" : "itens importados"} · importada em ${dataImportacaoBR(e.importado_em)}</span>
+              <span>${esc(nomeCartaoHistorico(e.cartao_id))} · ${sub}</span>
               ${paga
                 ? `<span class="fatura-status paga">Paga em ${fmtData(paga.paga_em)}</span>`
                 : `<span class="fatura-status aberta">Em aberto</span>`}
             </span>
-            <span class="fatura-mes-total">${fmt(e.total)}</span>
+            <span class="fatura-mes-total">${fmt(totalExibido)}</span>
             <span class="fatura-mes-chev">${icone("chevd", 17)}</span>
           </button>
           ${!paga && totalVivo > 0 ? `<button class="btn btn-verde btn-pequeno no-print" type="button" data-pagar-fatura="${esc(e.cartao_id)}" data-pagar-mes="${esc(e.mes)}">Marcar como paga</button>` : ""}
@@ -1573,7 +1583,7 @@
         }).join("")}
       </div>
     </section>`).join("") : `
-    <div class="vazio">Nenhuma fatura importada ainda. Quando você importar a primeira fatura de um cartão, cada mês importado aparece aqui — é só clicar em um mês para ver tudo o que foi gasto nele, separado por categoria.</div>`}`;
+    <div class="vazio">Nenhuma fatura por aqui ainda. As faturas são montadas automaticamente das compras dos seus cartões e das faturas que você importar — assim que houver compras em um mês, a fatura dele aparece aqui para você acompanhar, ver os lançamentos e marcar como paga.</div>`}`;
 
     const btnImp = $("#btn-importar-fatura");
     if (btnImp) btnImp.addEventListener("click", () => abrirImportacao(null));
@@ -1620,6 +1630,18 @@
   // vale: a fatura volta a constar aberta sozinha e o limite volta a
   // contar as compras — o estado nunca fica "pago sem despesa".
   // Pagamento é sempre do valor total da fatura (sem parcial).
+  //
+  // A fatura pagável NÃO depende de importação: além dos meses do
+  // histórico de importação, a aba deriva faturas das COMPRAS REAIS (ver
+  // "Faturas derivadas das compras" abaixo). A liberação do limite segue
+  // o formato do registro:
+  //  - registro de fatura IMPORTADA guarda compra_ids: cada compra da
+  //    importação é um lançamento daquele mês (parcelas_total = 1), então
+  //    a compra inteira sai do usado;
+  //  - registro de fatura DERIVADA guarda parcelas [{compra_id, valor}]:
+  //    só o valor das parcelas daquele mês é abatido da compra — as
+  //    parcelas de outros meses da mesma compra continuam contando no
+  //    usado até serem pagas nos meses delas.
   const marcadorFaturaPaga = (cartaoId, mes) => `fatura_paga:${cartaoId}:${mes}`;
 
   function lerFaturasPagas() {
@@ -1641,14 +1663,30 @@
     if (!r) return null;
     return despesaDoPagamento(r) ? r : null;
   }
-  // Ids das compras liberadas do limite usado (faturas pagas efetivas).
-  function idsComprasLiberadas() {
+  // Liberação do limite usado pelos pagamentos EFETIVOS (registro cuja
+  // despesa ainda existe): { ids, abatimentos } para o GranaCalc — ids de
+  // compras fora do usado por inteiro (faturas importadas) e abatimentos
+  // por compra (parcelas de meses pagos de faturas derivadas).
+  function liberacaoLimite() {
     const ids = new Set();
+    const abatimentos = new Map();
     for (const r of lerFaturasPagas()) {
       if (!despesaDoPagamento(r)) continue;
-      (Array.isArray(r.compra_ids) ? r.compra_ids : []).forEach((id) => ids.add(String(id)));
+      if (Array.isArray(r.parcelas) && r.parcelas.length) {
+        for (const p of r.parcelas) {
+          if (!p || p.compra_id == null) continue;
+          const chave = String(p.compra_id);
+          abatimentos.set(chave, C.round2((abatimentos.get(chave) || 0) + (Number(p.valor) || 0)));
+        }
+      } else {
+        (Array.isArray(r.compra_ids) ? r.compra_ids : []).forEach((id) => ids.add(String(id)));
+      }
     }
-    return ids;
+    return { ids, abatimentos };
+  }
+  // Ids das compras liberadas do limite usado (faturas pagas efetivas).
+  function idsComprasLiberadas() {
+    return liberacaoLimite().ids;
   }
   async function salvarFaturasPagas(lista) {
     await S.saveConfig("faturas_pagas", JSON.stringify(lista));
@@ -1663,17 +1701,110 @@
     };
   }
 
-  function abrirPagamentoFatura(cartaoId, mes) {
+  // ---------------- Faturas derivadas das compras ----------------
+  // A fatura de um mês também nasce das COMPRAS REAIS do cartão, sem
+  // nenhuma importação: cada compra contribui com as parcelas que caem
+  // no mês — a parcela k (0-based) cai no mês da data_compra + k meses,
+  // no valor valor_total / parcelas_total (a mesma conta da coluna
+  // "Parcela" da tela do cartão). É o que faz a aba funcionar para quem
+  // lança compras à mão, importou antes de existir o histórico ou tem
+  // compras parceladas: todo (cartão, mês) com parcelas vivas vira uma
+  // fatura pagável pelo mesmo fluxo das importadas.
+  const mesDaParcela = (compra, indice) =>
+    somarMesesISO(compra.data_compra, indice).slice(0, 7);
+  const valorDaParcela = (compra) => {
+    const n = Math.max(1, parseInt(compra.parcelas_total, 10) || 1);
+    return C.round2((Number(compra.valor_total) || 0) / n);
+  };
+  const qtdParcelas = (compra) => Math.max(1, parseInt(compra.parcelas_total, 10) || 1);
+
+  // Parcelas vivas de um cartão que caem no mês:
+  // [{ compra, indice, valor }] — indice 1-based ("parcela k de N").
+  function parcelasDoMes(cartaoId, mes) {
+    const saida = [];
+    for (const c of (S.dados?.compras_cartao || [])) {
+      if (c.cartao_id !== cartaoId) continue;
+      const n = qtdParcelas(c);
+      const valor = valorDaParcela(c);
+      for (let k = 0; k < n; k++) {
+        if (mesDaParcela(c, k) === mes) saida.push({ compra: c, indice: k + 1, valor });
+      }
+    }
+    return saida.sort((a, b) =>
+      a.compra.data_compra < b.compra.data_compra ? -1 : a.compra.data_compra > b.compra.data_compra ? 1
+        : String(a.compra.descricao).localeCompare(String(b.compra.descricao), "pt-BR") || a.indice - b.indice);
+  }
+
+  // Faturas derivadas de todos os cartões: uma entrada por (cartão, mês)
+  // com parcelas vivas — { cartao_id, mes, itens, total, compra_ids,
+  // derivada: true }. itens = nº de parcelas do mês; total = soma viva
+  // delas; compra_ids = compras que contribuem com o mês.
+  function faturasDerivadas() {
+    const mapa = new Map();
+    for (const c of (S.dados?.compras_cartao || [])) {
+      const n = qtdParcelas(c);
+      const valor = valorDaParcela(c);
+      for (let k = 0; k < n; k++) {
+        const mes = mesDaParcela(c, k);
+        if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+        const chave = `${c.cartao_id}|${mes}`;
+        if (!mapa.has(chave)) {
+          mapa.set(chave, { cartao_id: c.cartao_id, mes, itens: 0, total: 0, compra_ids: [], derivada: true });
+        }
+        const g = mapa.get(chave);
+        g.itens++;
+        g.total = C.round2(g.total + valor);
+        if (!g.compra_ids.includes(String(c.id))) g.compra_ids.push(String(c.id));
+      }
+    }
+    return [...mapa.values()];
+  }
+
+  // Lista unificada da aba "Faturas por mês": as entradas do histórico de
+  // importação (derivada: false) MAIS as derivadas dos (cartão, mês) que
+  // o histórico NÃO cobre — o mesmo mês nunca aparece duas vezes, e o
+  // mês importado mantém metadados e detalhe da importação.
+  function listarFaturas() {
+    const historico = lerHistoricoFaturas().map((e) => ({ ...e, derivada: false }));
+    const cobertos = new Set(historico.map((e) => `${e.cartao_id}|${e.mes}`));
+    const derivadas = faturasDerivadas()
+      .filter((e) => !cobertos.has(`${e.cartao_id}|${e.mes}`));
+    return [...historico, ...derivadas].sort((a, b) => (a.mes < b.mes ? 1 : a.mes > b.mes ? -1
+      : nomeCartaoHistorico(a.cartao_id).localeCompare(nomeCartaoHistorico(b.cartao_id), "pt-BR")));
+  }
+
+  // Resolve a fatura de um cartão+mês para a lista, o detalhe e o
+  // pagamento: histórico quando ele existe; senão, a composição derivada
+  // das compras vivas. Devolve null quando não há fatura nenhuma ali.
+  // { origem, entrada, compras, parcelas, itens, total } — total sempre
+  // VIVO (recalculado das compras atuais).
+  function resolverFatura(cartaoId, mes) {
     const entrada = lerHistoricoFaturas().find((e) => e.cartao_id === cartaoId && e.mes === mes);
+    if (entrada) {
+      const { compras, total } = totalVivoDaEntrada(entrada);
+      return { origem: "importada", entrada, compras, parcelas: [], itens: compras.length, total };
+    }
+    const parcelas = parcelasDoMes(cartaoId, mes);
+    if (!parcelas.length) return null;
+    const total = C.round2(parcelas.reduce((a, p) => a + p.valor, 0));
+    const compras = [...new Map(parcelas.map((p) => [String(p.compra.id), p.compra])).values()];
+    return { origem: "derivada", entrada: null, compras, parcelas, itens: parcelas.length, total };
+  }
+
+  function abrirPagamentoFatura(cartaoId, mes) {
+    // Vale para os dois tipos de fatura: a do histórico de importação e a
+    // derivada das compras reais — resolverFatura entrega a composição
+    // viva e o total do mês nos dois casos.
+    const fatura = resolverFatura(cartaoId, mes);
     const modal = $("#modal");
-    if (!entrada || !modal) return;
+    if (!fatura || !modal) return;
     if (registroFaturaPaga(cartaoId, mes)) { mensagem("Esta fatura já está marcada como paga."); return; }
-    const { compras, total } = totalVivoDaEntrada(entrada);
+    const { total } = fatura;
     if (!(total > 0)) { mensagem("Esta fatura não tem valor em aberto para pagar.", "erro"); return; }
     const cartao = (S.dados.cartoes || []).find((c) => c.id === cartaoId) || null;
     const nome = cartao ? cartao.nome : nomeCartaoHistorico(cartaoId);
-    const liberadas = idsComprasLiberadas();
-    const dispAtual = cartao ? C.limiteDisponivel(S.dados, cartao, liberadas) : 0;
+    const lib = liberacaoLimite();
+    const dispAtual = cartao ? C.limiteDisponivel(S.dados, cartao, lib.ids, lib.abatimentos) : 0;
     const dispDepois = C.round2(dispAtual + total);
     const saldoAtual = C.saldoAtual(S.dados);
     const saldoDepois = C.round2(saldoAtual - total);
@@ -1683,7 +1814,7 @@
     <div class="modal-fundo"><div class="modal-card" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
       <div class="modal-cab"><h3>${esc(titulo)}</h3>
         <button class="btn-icone" id="pagf-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
-      <p class="confirm-txt">Cartão <b>${esc(nome)}</b> · ${compras.length} ${compras.length === 1 ? "lançamento" : "lançamentos"} na fatura. Ao confirmar, o Poupaí lança uma despesa real com o valor da fatura e libera o limite do cartão.</p>
+      <p class="confirm-txt">Cartão <b>${esc(nome)}</b> · ${fatura.itens} ${fatura.itens === 1 ? "lançamento" : "lançamentos"} na fatura. Ao confirmar, o Poupaí lança uma despesa real com o valor da fatura e libera o limite do cartão.</p>
       <div class="extrato fatura-pag-resumo">
         <div class="extrato-item"><div class="rotulo">Total da fatura</div><div class="valor negativo">${fmt(total)}</div>
           <div class="extra">pagamento integral do mês</div></div>
@@ -1721,10 +1852,19 @@
           observacoes: marcadorFaturaPaga(cartaoId, mes),
         });
         const lista = lerFaturasPagas().filter((x) => !(x.cartao_id === cartaoId && x.mes === mes));
-        lista.push({
+        const registro = {
           cartao_id: cartaoId, mes, valor: total, paga_em: hojeISO(),
-          despesa_id: despesa.id, compra_ids: compras.map((c) => String(c.id)),
-        });
+          despesa_id: despesa.id, compra_ids: fatura.compras.map((c) => String(c.id)),
+        };
+        // Fatura derivada: o registro guarda as PARCELAS pagas (compra +
+        // valor de cada parcela do mês). É esse abatimento que libera o
+        // limite — as parcelas de outros meses da mesma compra continuam
+        // contando no usado até serem pagas nos meses delas.
+        if (fatura.origem === "derivada") {
+          registro.parcelas = fatura.parcelas
+            .map((p) => ({ compra_id: String(p.compra.id), valor: p.valor }));
+        }
+        lista.push(registro);
         await salvarFaturasPagas(lista);
         fecharModal();
         mensagem(`Fatura de ${rotuloMesAno(mes)} paga: ${fmt(total)} saiu do saldo e o limite do ${nome} foi liberado.`);
@@ -1756,7 +1896,9 @@
     const entrada = lerHistoricoFaturas()
       .find((e) => e.cartao_id === cartaoId && e.mes === mes);
     const modal = $("#modal");
-    if (!entrada || !modal) return;
+    if (!modal) return;
+    // Sem entrada no histórico, a fatura é a derivada das compras reais.
+    if (!entrada) { abrirDetalheFaturaDerivada(cartaoId, mes); return; }
     const compras = comprasDaEntradaHistorico(entrada);
     const total = C.round2(compras.reduce((a, c) => a + (Number(c.valor_total) || 0), 0));
     const paga = registroFaturaPaga(cartaoId, mes);
@@ -1799,6 +1941,70 @@
           <td class="num">${fmt(c.valor_total)}</td></tr>`).join("")}</tbody>
       </table></div>` : `
       <div class="vazio">Os lançamentos importados deste mês não estão mais neste cartão. Compras excluídas saem do detalhe e dos totais automaticamente.</div>`}
+      <div class="form-acoes">
+        ${paga
+          ? `<button class="btn btn-painel" type="button" id="fat-desfazer">Desfazer pagamento</button>`
+          : total > 0 ? `<button class="btn btn-verde" type="button" id="fat-pagar">Marcar como paga</button>` : ""}
+        <button class="btn btn-painel" type="button" id="fat-voltar">Voltar às faturas</button>
+      </div>
+    </div></div>`;
+    const fechar = $("#fat-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+    const voltar = $("#fat-voltar"); if (voltar) voltar.addEventListener("click", fecharModal);
+    const pagar = $("#fat-pagar"); if (pagar) pagar.addEventListener("click", () => abrirPagamentoFatura(cartaoId, mes));
+    const desfazer = $("#fat-desfazer"); if (desfazer) desfazer.addEventListener("click", () => desfazerPagamentoFatura(cartaoId, mes));
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    prepararDialogo(modal);
+  }
+
+  // Detalhe da fatura DERIVADA: mesmo desenho do detalhe importado, mas
+  // os lançamentos são as parcelas vivas que caem no mês (valor da
+  // parcela, não o total da compra) e os subtotais somam essas parcelas.
+  function abrirDetalheFaturaDerivada(cartaoId, mes) {
+    const modal = $("#modal");
+    if (!modal) return;
+    const parcelas = parcelasDoMes(cartaoId, mes);
+    const total = C.round2(parcelas.reduce((a, p) => a + p.valor, 0));
+    const paga = registroFaturaPaga(cartaoId, mes);
+    const porCategoria = new Map();
+    for (const p of parcelas) {
+      const chave = p.compra.categoria_id || "";
+      if (!porCategoria.has(chave)) porCategoria.set(chave, { nome: nomeCategoria(p.compra.categoria_id), total: 0, itens: 0 });
+      const g = porCategoria.get(chave);
+      g.total = C.round2(g.total + p.valor);
+      g.itens++;
+    }
+    const categorias = [...porCategoria.values()].sort((a, b) => b.total - a.total);
+    const titulo = `${rotuloMesAno(mes)} — ${nomeCartaoHistorico(cartaoId)}`;
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card largo fatura-detalhe-card" role="dialog" aria-modal="true" aria-label="Detalhe da fatura de ${esc(titulo)}">
+      <div class="modal-cab"><h3>${esc(titulo)}</h3>
+        <button class="btn-icone" id="fat-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div class="extrato extrato-compacto fatura-detalhe-total">
+        <div class="extrato-item"><div class="rotulo">Total do mês</div><div class="valor negativo">${fmt(total)}</div>
+          <div class="extra">${parcelas.length} ${parcelas.length === 1 ? "parcela" : "parcelas"} das suas compras neste mês</div></div>
+      </div>
+      <p class="fatura-det-status">Status da fatura: ${paga
+        ? `<b class="fatura-status paga">Paga em ${fmtData(paga.paga_em)}</b>`
+        : `<b>Em aberto</b>`}</p>
+      ${parcelas.length ? `
+      <h4 class="fatura-det-sub">Subtotais por categoria</h4>
+      <div class="fatura-cat-lista">
+        ${categorias.map((g) => `<div class="fatura-cat-item">
+          <span class="tag tag-cat">${esc(g.nome)}</span>
+          <span class="fatura-cat-itens">${g.itens} ${g.itens === 1 ? "item" : "itens"}</span>
+          <b>${fmt(g.total)}</b>
+        </div>`).join("")}
+      </div>
+      <h4 class="fatura-det-sub">Lançamentos do mês</h4>
+      <div class="tabela-wrap fatura-det-wrap"><table>
+        <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th></tr></thead>
+        <tbody>${parcelas.map((p) => `<tr>
+          <td>${fmtData(p.compra.data_compra)}</td><td>${esc(p.compra.descricao)}${qtdParcelas(p.compra) > 1 ? ` <span class="sub">· parcela ${p.indice} de ${qtdParcelas(p.compra)}</span>` : ""}</td>
+          <td><span class="tag tag-cat">${esc(nomeCategoria(p.compra.categoria_id))}</span></td>
+          <td class="num">${fmt(p.valor)}</td></tr>`).join("")}</tbody>
+      </table></div>` : `
+      <div class="vazio">Nenhuma compra deste cartão cai neste mês. Quando uma parcela for excluída, ela sai do detalhe e dos totais automaticamente.</div>`}
       <div class="form-acoes">
         ${paga
           ? `<button class="btn btn-painel" type="button" id="fat-desfazer">Desfazer pagamento</button>`
@@ -2360,7 +2566,7 @@
   }
 
   // Exposto para testes automatizados (parsers puros, sem efeito colateral).
-  window.GranaImport = { parseCSV, parseOFX, parseTextoFatura, parseValorFlex, parseDataFlex, sugerirCategoria, mesCorrente, cartoesFaturaPendentes, lerHistoricoFaturas, abrirDetalheFatura, lerFaturasPagas, registroFaturaPaga, idsComprasLiberadas, abrirPagamentoFatura, desfazerPagamentoFatura };
+  window.GranaImport = { parseCSV, parseOFX, parseTextoFatura, parseValorFlex, parseDataFlex, sugerirCategoria, mesCorrente, cartoesFaturaPendentes, lerHistoricoFaturas, abrirDetalheFatura, lerFaturasPagas, registroFaturaPaga, idsComprasLiberadas, liberacaoLimite, abrirPagamentoFatura, desfazerPagamentoFatura, faturasDerivadas, listarFaturas, parcelasDoMes, resolverFatura };
 
   // ---------------- Metas ----------------
   let metaEditando = null;
@@ -2491,7 +2697,7 @@
 
   function renderRelatorios() {
     const d = S.dados;
-    const liberadasRel = idsComprasLiberadas();
+    const libRel = liberacaoLimite();
     const hoje = new Date();
     const mes = C.totaisDoMes(d);
     const anoIni = `${hoje.getFullYear()}-01-01`, anoFim = `${hoje.getFullYear()}-12-31`;
@@ -2617,7 +2823,7 @@
       <h3 class="imp-h print-only"><span class="imp-h-num">05</span>Cartões</h3>
       ${d.cartoes.length ? `<div class="tabela-wrap"><table><thead><tr><th>Cartão</th><th class="num">Limite</th><th class="num">Usado</th><th class="num">Disponível</th></tr></thead>
       <tbody>${d.cartoes.map((c) => `<tr><td>${esc(c.nome)}</td><td class="num">${fmt(c.limite_total)}</td>
-        <td class="num">${fmt(C.totalComprasCartao(d, c.id, liberadasRel))}</td><td class="num">${fmt(C.limiteDisponivel(d, c, liberadasRel))}</td></tr>`).join("")}</tbody></table></div>`
+        <td class="num">${fmt(C.totalComprasCartao(d, c.id, libRel.ids, libRel.abatimentos))}</td><td class="num">${fmt(C.limiteDisponivel(d, c, libRel.ids, libRel.abatimentos))}</td></tr>`).join("")}</tbody></table></div>`
       : '<div class="vazio">Nenhum cartão cadastrado. Cadastre um na página Cartões para acompanhar limite e fatura aqui.</div>'}
     </section>
 
