@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png">
-<meta name="theme-color" content="#080F19">
+<meta name="theme-color" content="#0B5C43">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,7 +25,7 @@
     document.documentElement.dataset.tema = (t === "claro") ? "claro" : "escuro";
   } catch (e) { document.documentElement.dataset.tema = "escuro"; }
 </script>
-<link rel="stylesheet" href="styles.css?v=27">
+<link rel="stylesheet" href="styles.css?v=31">
 </head>
 <body>
 
@@ -85,20 +85,11 @@
        Nasce hidden: só aparece no estado logado (entrarNoApp). -->
   <div class="bot-flut" id="bot-flut" hidden></div>
 
-  <!-- Ação rápida flutuante (+): abre Nova receita / Nova despesa reusando
-       o modal "Nova movimentação". Fica ACIMA do botão da PoupaBot na
+  <!-- Ação rápida flutuante (+): abre a folha de lançamento rápido (v28). Fica ACIMA do botão da PoupaBot na
        mesma coluna (z-index menor que o painel do bot: com o chat aberto,
        o painel cobre o (+)). Nasce hidden: só no estado logado. -->
   <div class="acao-flut" id="acao-flut" hidden>
-    <div class="acao-menu" id="acao-menu" hidden>
-      <button class="acao-opcao" id="acao-receita" type="button">
-        <span class="acao-op-ic rec"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></span>Nova receita
-      </button>
-      <button class="acao-opcao" id="acao-despesa" type="button">
-        <span class="acao-op-ic des"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 12-7 7-7-7"/><path d="M12 5v14"/></svg></span>Nova despesa
-      </button>
-    </div>
-    <button class="acao-fab" id="acao-fab" type="button" aria-label="Nova movimentação" aria-expanded="false" title="Nova movimentação">
+    <button class="acao-fab" id="acao-fab" type="button" aria-label="Lançamento rápido" title="Lançamento rápido">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     </button>
   </div>
@@ -111,9 +102,9 @@
 <!-- Ordem importa: config -> libs -> cálculos -> dados -> bot -> app -->
 <script src="config.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
-<script src="js/calc.js?v=27" defer></script>
-<script src="js/store.js?v=27" defer></script>
-<script src="js/bot.js?v=27" defer></script>
-<script src="js/app.js?v=27" defer></script>
+<script src="js/calc.js?v=31" defer></script>
+<script src="js/store.js?v=30" defer></script>
+<script src="js/bot.js?v=30" defer></script>
+<script src="js/app.js?v=31" defer></script>
 </body>
 </html>
