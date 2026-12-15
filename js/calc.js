@@ -193,10 +193,116 @@
     return { ...prog, ritmo_mensal: ritmo, meses_restantes: mesesRest, data_prevista: alvo.toISOString().slice(0, 10) };
   }
 
+  // ---- Imposto de Renda (resumo de apoio à declaração) ----
+  // Classificação SUGERIDA pelo nome da categoria; a marcação do usuário
+  // (classificacoes: { "receita:<id>": classe, "despesa:<id>": tipo,
+  // "extra:<id>": classe }) sempre vence a sugestão e nunca altera o
+  // lançamento nem os totais gerais — só muda em qual grupo do relatório
+  // o valor entra. Despesa dedutível só soma se estiver PAGA; pendente
+  // fica fora de todas as somas do relatório (contada à parte).
+  const normIR = (s) => String(s || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const CLASSES_RECEITA_IR = ["tributavel", "isenta", "exclusiva", "a_classificar"];
+  const TIPOS_DEDUTIVEL_IR = ["saude", "educacao", "previdencia", "outra",
+    "nao_dedutivel", "a_classificar"];
+
+  function sugestaoReceitaIR(nomeCategoria) {
+    const n = normIR(nomeCategoria);
+    if (/(poupanca|fgts|indeniz|doacao|heranca|seguro|bolsa|auxilio)/.test(n)) return "isenta";
+    if (/(invest|rendimento|juros|dividendo|aplicac|tesouro|cdb|fundo)/.test(n)) return "exclusiva";
+    if (/(salario|freelance|venda|aluguel|honorario|trabalho|extra|comissao|servico|aposentadoria|pensao)/.test(n)) return "tributavel";
+    return "a_classificar";
+  }
+  function sugestaoDespesaIR(nomeCategoria) {
+    const n = normIR(nomeCategoria);
+    if (/(saude|medico|dentista|hospital|clinica|plano de saude|terapia|psicolog)/.test(n)) return "saude";
+    if (/(educacao|escola|faculdade|universidade|curso|ensino)/.test(n)) return "educacao";
+    if (/(previdencia|inss|pgbl|aposentadoria)/.test(n)) return "previdencia";
+    if (/(pensao alimenticia|doacao incentivada)/.test(n)) return "outra";
+    if (/(moradia|alimentacao|transporte|lazer|assinatura|compra|contas|servicos|vestuario|pet|viagem|beleza)/.test(n)) return "nao_dedutivel";
+    return "a_classificar";
+  }
+
+  function relatorioIR(dados, ano, classificacoes = {}) {
+    const ini = `${ano}-01-01`, fim = `${ano}-12-31`;
+    const nomeCat = (id) => {
+      const c = (dados.categorias || []).find((x) => x.id === id);
+      return c ? c.nome : "Sem categoria";
+    };
+    const classeRec = (origem, item) => {
+      const marcada = classificacoes[`${origem}:${item.id}`];
+      if (CLASSES_RECEITA_IR.includes(marcada)) return marcada;
+      return origem === "extra" ? "tributavel" : sugestaoReceitaIR(nomeCat(item.categoria_id));
+    };
+    const tipoDes = (item) => {
+      const marcado = classificacoes[`despesa:${item.id}`];
+      if (TIPOS_DEDUTIVEL_IR.includes(marcado)) return marcado;
+      return sugestaoDespesaIR(nomeCat(item.categoria_id));
+    };
+    const receitas = [
+      ...(dados.receitas || []).filter((r) => noPeriodo(r.data, ini, fim))
+        .map((r) => ({ ...r, origem: "receita", fonte: nomeCat(r.categoria_id), classe: classeRec("receita", r) })),
+      ...(dados.extras || []).filter((e) => noPeriodo(e.data, ini, fim))
+        .map((e) => ({ ...e, origem: "extra", fonte: "Extras (trabalho extra)", classe: classeRec("extra", e) })),
+    ].sort((a, b) => (a.data < b.data ? -1 : 1));
+    const despesas = (dados.despesas || []).filter((x) => noPeriodo(x.data, ini, fim))
+      .map((x) => ({ ...x, origem: "despesa", fonte: nomeCat(x.categoria_id), tipoIR: tipoDes(x) }))
+      .sort((a, b) => (a.data < b.data ? -1 : 1));
+
+    const grupo = (lista, chave) => {
+      const mapa = new Map();
+      lista.forEach((x) => {
+        const k = x[chave];
+        if (!mapa.has(k)) mapa.set(k, { nome: k, total: 0, itens: 0 });
+        const g = mapa.get(k);
+        g.total = round2(g.total + Number(x.valor || 0)); g.itens++;
+      });
+      return [...mapa.values()].sort((a, b) => b.total - a.total);
+    };
+    const receitasPorClasse = {};
+    CLASSES_RECEITA_IR.forEach((c) => {
+      const itens = receitas.filter((r) => r.classe === c);
+      receitasPorClasse[c] = { total: soma(itens), itens: itens.length, porFonte: grupo(itens, "fonte") };
+    });
+    const pagas = despesas.filter((x) => x.paga);
+    const pendentes = despesas.filter((x) => !x.paga);
+    const dedutiveisPorTipo = {};
+    ["saude", "educacao", "previdencia", "outra"].forEach((t) => {
+      const itens = pagas.filter((x) => x.tipoIR === t);
+      dedutiveisPorTipo[t] = { total: soma(itens), itens: itens.length, porCategoria: grupo(itens, "fonte") };
+    });
+    const outras = pagas.filter((x) => x.tipoIR === "nao_dedutivel" || x.tipoIR === "a_classificar");
+    const meses = Array.from({ length: 12 }, (_, i) => {
+      const mm = String(i + 1).padStart(2, "0");
+      const recMes = receitas.filter((r) => r.data.slice(5, 7) === mm);
+      const pagMes = pagas.filter((x) => x.data.slice(5, 7) === mm);
+      const porClasse = (c) => soma(recMes.filter((r) => r.classe === c));
+      return {
+        mes: i + 1,
+        tributavel: porClasse("tributavel"), isenta: porClasse("isenta"),
+        exclusiva: porClasse("exclusiva"), a_classificar: porClasse("a_classificar"),
+        receitas: soma(recMes),
+        dedutivel: soma(pagMes.filter((x) => ["saude", "educacao", "previdencia", "outra"].includes(x.tipoIR))),
+        outrasDespesas: soma(pagMes.filter((x) => x.tipoIR === "nao_dedutivel" || x.tipoIR === "a_classificar")),
+        despesasPagas: soma(pagMes),
+      };
+    });
+    return {
+      ano, receitas, despesas, meses, receitasPorClasse, dedutiveisPorTipo,
+      totalReceitas: soma(receitas),
+      totalDedutivel: round2(Object.values(dedutiveisPorTipo).reduce((a, g) => a + g.total, 0)),
+      outrasDespesas: { total: soma(outras), itens: outras.length, porCategoria: grupo(outras, "fonte") },
+      totalDespesasPagas: soma(pagas),
+      pendentes: { total: soma(pendentes), itens: pendentes.length },
+    };
+  }
+
   window.GranaCalc = {
     round2, periodoMes, totalReceitas, totalDespesas, saldoAtual, totaisDoMes,
     porCategoria, maior, ultimasMovimentacoes, contasAVencer, comparacaoMeses,
     serieMensal, evolucaoPatrimonio, totalComprasCartao, limiteDisponivel,
     progressoMeta, previsaoConclusaoMeta, resumoExtras,
+    sugestaoReceitaIR, sugestaoDespesaIR, relatorioIR,
+    CLASSES_RECEITA_IR, TIPOS_DEDUTIVEL_IR,
   };
 })();

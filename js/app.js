@@ -192,11 +192,12 @@
     for (let i = 0; i < qtd; i++) {
       const row = { ...rowBase };
       if (i > 0) {
+        delete row.comprovante; // a foto fica só no lançamento original
         row.data = somarMesesISO(rowBase.data, i);
         if (row.vencimento) row.vencimento = somarMesesISO(rowBase.vencimento, i);
         if (tabela === "despesas") row.paga = false;
       }
-      await S.insert(tabela, row);
+      await gravarComComprovante(tabela, row);
       criados++;
     }
     return criados;
@@ -484,6 +485,248 @@
     });
   }
 
+
+  // ---------------- Foto do comprovante (v28) ----------------
+  // A foto é comprimida no aparelho (máx. 1280px, JPEG) e guardada como
+  // data URL na coluna `comprovante` de receitas/despesas (migração
+  // supabase/migracao_comprovantes.sql; RLS já existente protege a linha).
+  // Sem a migração, o lançamento NUNCA se perde: grava sem a foto e avisa.
+  // Não há OCR: o valor continua digitado (sem leitura inventada).
+  async function comprimirFotoComprovante(arquivo) {
+    if (!arquivo || !/^image\//.test(arquivo.type || "")) throw new Error("Escolha uma imagem (foto do comprovante).");
+    let bmp = null;
+    try { bmp = await createImageBitmap(arquivo); } catch (e) { /* cai no <img> */ }
+    let larg, alt, fonte = bmp;
+    if (!bmp) {
+      fonte = await new Promise((res, rej) => {
+        const img = new Image(); const url = URL.createObjectURL(arquivo);
+        img.onload = () => { URL.revokeObjectURL(url); res(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Não consegui ler essa imagem. Tente outra foto.")); };
+        img.src = url;
+      });
+      larg = fonte.naturalWidth; alt = fonte.naturalHeight;
+    } else { larg = bmp.width; alt = bmp.height; }
+    for (const [maxLado, qualidade] of [[1280, 0.72], [1024, 0.65], [800, 0.58]]) {
+      const escala = Math.min(1, maxLado / Math.max(larg, alt));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(larg * escala));
+      canvas.height = Math.max(1, Math.round(alt * escala));
+      canvas.getContext("2d").drawImage(fonte, 0, 0, canvas.width, canvas.height);
+      const url = canvas.toDataURL("image/jpeg", qualidade);
+      if (url.length <= 450000) return url; // ~330 KB de foto guardada
+    }
+    throw new Error("A foto ficou grande demais mesmo comprimida. Tente uma foto mais simples.");
+  }
+  let compSeq = 0;
+  function campoComprovanteHTML(atual) {
+    compSeq++;
+    const id = "comp-" + compSeq;
+    return `<div class="campo campo-comprovante" data-comp-campo>
+      <label>Foto do comprovante (opcional)</label>
+      <div class="comp-linha">
+        <img class="comp-previa" alt="Comprovante anexado" ${atual ? `src="${atual}"` : "hidden"}>
+        <span class="comp-vazio" ${atual ? "hidden" : ""}>Nenhuma foto anexada</span>
+        <button class="btn btn-painel btn-pequeno" type="button" data-comp-add>${icone("camera", 15)} ${atual ? "Trocar foto" : "Adicionar foto"}</button>
+        <button class="btn btn-painel btn-pequeno" type="button" data-comp-remover ${atual ? "" : "hidden"}>Remover</button>
+        <input type="file" id="${id}" accept="image/*" hidden>
+      </div>
+      <span class="comp-nota">Câmera ou galeria. A foto é comprimida no aparelho; o valor você digita (sem leitura automática).</span>
+    </div>`;
+  }
+  // Liga o campo e devolve um getter: () => dataURL | null | undefined
+  // (undefined = não mexeu; null = removeu; string = foto nova/atual).
+  function ligarCampoComprovante(raiz, atual) {
+    const campo = raiz && raiz.querySelector("[data-comp-campo]");
+    if (!campo) return () => undefined;
+    let valor = atual || null, mexeu = false;
+    const inp = campo.querySelector('input[type="file"]');
+    const previa = campo.querySelector(".comp-previa");
+    const vazio = campo.querySelector(".comp-vazio");
+    const btnAdd = campo.querySelector("[data-comp-add]");
+    const btnRem = campo.querySelector("[data-comp-remover]");
+    const pintar = () => {
+      if (valor) { previa.src = valor; previa.hidden = false; vazio.hidden = true; btnRem.hidden = false; btnAdd.innerHTML = `${icone("camera", 15)} Trocar foto`; }
+      else { previa.removeAttribute("src"); previa.hidden = true; vazio.hidden = false; btnRem.hidden = true; btnAdd.innerHTML = `${icone("camera", 15)} Adicionar foto`; }
+    };
+    btnAdd.addEventListener("click", () => inp.click());
+    btnRem.addEventListener("click", () => { valor = null; mexeu = true; pintar(); });
+    inp.addEventListener("change", async () => {
+      const arq = inp.files && inp.files[0]; inp.value = "";
+      if (!arq) return;
+      try { valor = await comprimirFotoComprovante(arq); mexeu = true; pintar(); }
+      catch (e) { tratarErro(e); }
+    });
+    return () => (mexeu ? valor : undefined);
+  }
+  const erroSemColunaComprovante = (e) =>
+    /comprovante|column|schema cache/i.test((e && e.message) || "");
+  // Insert/update que degrada sem a foto se a migração ainda não rodou.
+  async function gravarComComprovante(tabela, row, id) {
+    try {
+      return id ? await S.update(tabela, id, row) : await S.insert(tabela, row);
+    } catch (e) {
+      if (row.comprovante && erroSemColunaComprovante(e)) {
+        const { comprovante, ...semFoto } = row;
+        const salvo = id ? await S.update(tabela, id, semFoto) : await S.insert(tabela, semFoto);
+        mensagem("Lançamento salvo, mas a foto não: falta rodar a migração de comprovantes no Supabase (supabase/migracao_comprovantes.sql).", "erro");
+        return salvo;
+      }
+      throw e;
+    }
+  }
+  // Miniatura nas listas. No modo privacidade a foto NÃO aparece (só o
+  // ícone): comprovante pode mostrar valor e dados pessoais.
+  function miniaturaComprovante(item, tabela) {
+    if (!item.comprovante) return "";
+    if (privacidadeValores)
+      return `<span class="comp-mini comp-mini-priv" title="Comprovante oculto no modo privacidade" aria-label="Comprovante oculto no modo privacidade">${icone("camera", 15)}</span>`;
+    return `<button class="comp-mini" type="button" data-comp-ver="${item.id}" data-comp-tabela="${tabela}" title="Ver comprovante" aria-label="Ver comprovante de ${esc(item.descricao)}"><img src="${item.comprovante}" alt=""></button>`;
+  }
+  function abrirComprovante(tabela, id) {
+    const item = (S.dados[tabela] || []).find((x) => String(x.id) === String(id));
+    const modal = $("#modal");
+    if (!item || !item.comprovante || !modal) return;
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card" role="dialog" aria-modal="true" aria-label="Comprovante">
+      <div class="modal-cab"><h3>Comprovante — ${esc(item.descricao)}</h3>
+        <button class="btn-icone" id="comp-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <img class="comp-grande" src="${item.comprovante}" alt="Foto do comprovante de ${esc(item.descricao)}">
+      <div class="form-acoes">
+        <button class="btn btn-painel" type="button" id="comp-trocar">${icone("camera", 15)} Trocar foto</button>
+        <button class="btn btn-perigo" type="button" id="comp-excluir">Remover foto</button>
+        <button class="btn btn-verde" type="button" id="comp-ok">Fechar</button>
+      </div>
+      <input type="file" id="comp-arquivo" accept="image/*" hidden>
+    </div></div>`;
+    const fechar = () => { fecharModal(); navegar(paginaAtual); };
+    $("#comp-fechar").addEventListener("click", fechar);
+    $("#comp-ok").addEventListener("click", fechar);
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fechar(); });
+    $("#comp-excluir").addEventListener("click", async () => {
+      if (!(await confirmarAcao("Remover foto", "A foto do comprovante é apagada deste lançamento. O lançamento continua.", "Remover foto"))) return;
+      try { await S.update(tabela, item.id, { comprovante: null }); mensagem("Foto removida."); fechar(); }
+      catch (e) { tratarErro(e); }
+    });
+    const inp = $("#comp-arquivo");
+    $("#comp-trocar").addEventListener("click", () => inp.click());
+    inp.addEventListener("change", async () => {
+      const arq = inp.files && inp.files[0]; inp.value = "";
+      if (!arq) return;
+      try {
+        const foto = await comprimirFotoComprovante(arq);
+        await gravarComComprovante(tabela, { comprovante: foto }, item.id);
+        mensagem("Foto atualizada."); fechar();
+      } catch (e) { tratarErro(e); }
+    });
+    prepararDialogo(modal);
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-comp-ver]");
+    if (b) { ev.stopPropagation(); abrirComprovante(b.dataset.compTabela, b.dataset.compVer); }
+  });
+
+  // ---------------- Lançamento em 5 segundos (v28) ----------------
+  // O botão + abre esta folha já no valor (teclado numérico + máscara):
+  // tipo, categoria das mais usadas, descrição opcional, data de hoje,
+  // foto opcional e Salvar grande. "Lançar outro" mantém a folha aberta.
+  function categoriasMaisUsadas(tipo, limite = 6) {
+    const cats = (S.dados.categorias || []).filter((c) => c.tipo === tipo || c.tipo === "ambos");
+    const uso = new Map();
+    for (const x of (tipo === "receita" ? S.dados.receitas : S.dados.despesas) || [])
+      if (x.categoria_id) uso.set(x.categoria_id, (uso.get(x.categoria_id) || 0) + 1);
+    return cats.slice()
+      .sort((a, b) => (uso.get(b.id) || 0) - (uso.get(a.id) || 0) || a.nome.localeCompare(b.nome))
+      .slice(0, limite);
+  }
+  function abrirLancamentoRapido(tipoInicial) {
+    const modal = $("#modal");
+    if (!modal) return;
+    let tipo = tipoInicial === "receita" ? "receita" : "despesa";
+    let categoriaId = null;
+    let lerFoto = () => undefined;
+    const corpo = () => {
+      const cats = categoriasMaisUsadas(tipo);
+      if (categoriaId && !cats.some((c) => c.id === categoriaId)) categoriaId = null;
+      return `
+      <div class="segmento" role="tablist" aria-label="Tipo de lançamento">
+        <button type="button" data-rapido-tipo="despesa" class="${tipo === "despesa" ? "ativo" : ""}">Despesa</button>
+        <button type="button" data-rapido-tipo="receita" class="${tipo === "receita" ? "ativo" : ""}">Receita</button>
+      </div>
+      <form id="form-rapido">
+        <div class="campo rapido-valor"><label>Valor (R$) *</label>
+          <input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required placeholder="0,00"></div>
+        <div class="rapido-cats" role="group" aria-label="Categorias mais usadas">
+          ${cats.map((c) => `<button type="button" class="rapido-cat ${c.id === categoriaId ? "ativa" : ""}" data-rapido-cat="${c.id}">${esc(c.nome)}</button>`).join("")}
+          <button type="button" class="rapido-cat ${!categoriaId ? "ativa" : ""}" data-rapido-cat="">Sem categoria</button>
+        </div>
+        <div class="form-grade">
+          <div class="campo"><label>Descrição (opcional)</label><input name="descricao" placeholder="Ex.: mercado, salário..."></div>
+          <div class="campo"><label>Data</label><input name="data" type="date" required value="${hojeISO()}"></div>
+        </div>
+        ${campoComprovanteHTML(null)}
+        <button class="btn btn-verde rapido-salvar" type="submit">Salvar ${tipo}</button>
+        <div class="form-acoes">
+          <button class="btn btn-painel" type="button" id="rapido-outro">Salvar e lançar outro</button>
+          <button class="btn btn-painel" type="button" id="rapido-cancelar">Cancelar</button>
+        </div>
+      </form>`;
+    };
+    async function salvar(lancarOutro) {
+      const form = $("#form-rapido");
+      const liberar = ocuparBotao(form);
+      const fd = new FormData(form);
+      try {
+        const cat = (S.dados.categorias || []).find((c) => c.id === categoriaId);
+        const descricao = String(fd.get("descricao") || "").trim() ||
+          (cat ? cat.nome : (tipo === "receita" ? "Receita" : "Despesa"));
+        const foto = lerFoto();
+        const base = {
+          descricao, valor: V.valor(fd.get("valor")),
+          categoria_id: categoriaId, data: V.data(fd.get("data")),
+          observacoes: "", ...(foto ? { comprovante: foto } : {}),
+        };
+        if (tipo === "receita")
+          await gravarComComprovante("receitas", { ...base, recorrente: false, periodicidade: "" });
+        else
+          await gravarComComprovante("despesas", { ...base, vencimento: null, tipo: "variavel", paga: true, recorrente: false, periodicidade: "" });
+        mensagem(tipo === "receita" ? "Receita lançada." : "Despesa lançada.");
+        if (lancarOutro) {
+          $("#rapido-corpo").innerHTML = corpo();
+          bind();
+          const v = modal.querySelector('input[name="valor"]'); if (v) v.focus();
+        } else { fecharModal(); navegar(paginaAtual); }
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    }
+    function bind() {
+      $$("[data-rapido-tipo]", modal).forEach((b) => b.addEventListener("click", () => {
+        tipo = b.dataset.rapidoTipo; categoriaId = null;
+        $("#rapido-corpo").innerHTML = corpo(); bind();
+        const v = modal.querySelector('input[name="valor"]'); if (v) v.focus();
+      }));
+      $$("[data-rapido-cat]", modal).forEach((b) => b.addEventListener("click", () => {
+        categoriaId = b.dataset.rapidoCat || null;
+        $$("[data-rapido-cat]", modal).forEach((x) => x.classList.toggle("ativa", x === b));
+      }));
+      lerFoto = ligarCampoComprovante($("#form-rapido"), null);
+      $("#form-rapido").addEventListener("submit", (ev) => { ev.preventDefault(); salvar(false); });
+      $("#rapido-outro").addEventListener("click", () => salvar(true));
+      $("#rapido-cancelar").addEventListener("click", fecharModal);
+      const fechar = $("#rapido-fechar"); if (fechar) fechar.addEventListener("click", fecharModal);
+      const fundo = $(".modal-fundo", modal);
+      if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    }
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card folha-rapida" role="dialog" aria-modal="true" aria-label="Lançamento rápido">
+      <div class="modal-cab"><h3>Lançamento rápido</h3>
+        <button class="btn-icone" id="rapido-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div id="rapido-corpo">${corpo()}</div>
+    </div></div>`;
+    bind();
+    prepararDialogo(modal);
+    const v = modal.querySelector('input[name="valor"]'); if (v) v.focus();
+  }
+
   // tipoInicial: o botão flutuante (+) já escolhe "receita" ou "despesa";
   // os demais chamadores abrem no padrão de sempre (despesa).
   function abrirNovaMovimentacao(tipoInicial) {
@@ -505,6 +748,7 @@
           <div class="campo campo-check"><input type="checkbox" name="paga" id="mov-paga"><label for="mov-paga">Já está paga</label></div>` : ""}
           ${camposRecorrencia()}
         </div>
+        ${campoComprovanteHTML(null)}
         ${tipo === "despesa" ? `<div class="escanear-zona">
           <button class="btn btn-painel" id="mov-escanear" type="button">${icone("camera", 17)} Escanear boleto</button>
           <div id="mov-escanear-estado" class="escanear-estado" aria-live="polite"></div>
@@ -528,6 +772,7 @@
       const fundo = $(".modal-fundo", modal);
       if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
       ligarToggleRecorrencia($("#form-mov"));
+      const lerFotoMov = ligarCampoComprovante($("#form-mov"), null);
       const btnEsc = $("#mov-escanear");
       if (btnEsc) btnEsc.addEventListener("click", () => escanearBoleto($("#form-mov")));
       $("#form-mov").addEventListener("submit", async (ev) => {
@@ -541,6 +786,7 @@
               descricao: V.texto(fd.get("descricao")), valor: V.valor(fd.get("valor")),
               categoria_id: fd.get("categoria_id") || null, data: V.data(fd.get("data")),
               recorrente: qtd > 1, periodicidade: qtd > 1 ? "mensal" : "", observacoes: "",
+              ...(lerFotoMov() ? { comprovante: lerFotoMov() } : {}),
             }, qtd);
             mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Receita adicionada.");
           } else {
@@ -550,6 +796,7 @@
               vencimento: fd.get("vencimento") ? V.data(fd.get("vencimento"), "vencimento") : null,
               tipo: "variavel", paga: fd.get("paga") === "on",
               recorrente: qtd > 1, periodicidade: qtd > 1 ? "mensal" : "", observacoes: "",
+              ...(lerFotoMov() ? { comprovante: lerFotoMov() } : {}),
             }, qtd);
             mensagem(n > 1 ? `${n} lançamentos criados (repetição mensal).` : "Despesa adicionada.");
           }
@@ -1238,6 +1485,12 @@
         <button class="btn btn-verde" id="hero-usar">Começar a usar</button>
         <button class="btn btn-contorno" id="hero-bot">Conhecer a PoupaBot</button>
       </div>
+      <div class="hero-cartao" aria-hidden="true">
+        <div class="hc-topo"><img src="assets/logo-icon.png" alt="" width="34" height="34"><span>Poupaí</span><span class="hc-chip"></span></div>
+        <div class="hc-saldo-rotulo">Saldo</div>
+        <div class="hc-saldo">Seu dinheiro, sob controle</div>
+        <div class="hc-rodape"><span>Receitas · Despesas · Metas</span><span>PoupaBot</span></div>
+      </div>
       <div class="onda" aria-hidden="true"></div>
     </section>
 
@@ -1895,11 +2148,14 @@
           <input type="date" id="dash-fim" value="${esc(dashFim)}"></div>` : ""}
         ${periodoInvalido ? '<p class="erro-periodo">Período personalizado incompleto ou invertido — exibindo o mês atual. Escolha a data inicial e a final para aplicar.</p>' : ""}
       </div>
-      <div class="dash-acoes-rapidas">
-        <button class="btn btn-contorno" id="dash-personalizar" type="button">${icone("ajustes", 16)} Personalizar dashboard</button>
-        <button class="btn btn-contorno btn-compartilhar" id="dash-compartilhar" type="button">${icone("compartilhar", 16)} Compartilhar</button>
-        <button class="btn btn-painel" id="dash-nova-despesa" type="button">Nova despesa</button>
-        <button class="btn btn-verde" id="dash-nova-receita" type="button">Nova receita</button>
+      <div class="dash-acoes-rapidas" role="group" aria-label="Ações rápidas">
+        <button class="acao-circular" id="dash-nova-despesa" type="button"><span class="ac-ic">${icone("despesas", 22)}</span><span>Despesa</span></button>
+        <button class="acao-circular" id="dash-nova-receita" type="button"><span class="ac-ic">${icone("receitas", 22)}</span><span>Receita</span></button>
+        <button class="acao-circular" id="dash-importar" type="button"><span class="ac-ic">${icone("upload", 22)}</span><span>Importar</span></button>
+        <button class="acao-circular" id="dash-bot" type="button"><span class="ac-ic">${icone("granabot", 22)}</span><span>PoupaBot</span></button>
+        <button class="acao-circular" id="dash-relatorios" type="button"><span class="ac-ic">${icone("relatorios", 22)}</span><span>Relatórios</span></button>
+        <button class="acao-circular btn-compartilhar" id="dash-compartilhar" type="button"><span class="ac-ic">${icone("compartilhar", 22)}</span><span>Compartilhar</span></button>
+        <button class="acao-circular" id="dash-personalizar" type="button"><span class="ac-ic">${icone("ajustes", 22)}</span><span>Personalizar</span></button>
       </div>
     </div>
 
@@ -1962,8 +2218,14 @@
     if (inpFim) inpFim.addEventListener("change", () => { dashFim = inpFim.value; renderDashboard(); });
 
     $("#dash-nova-receita").addEventListener("click", () => abrirNovaMovimentacao("receita"));
-    $("#dash-nova-despesa").addEventListener("click", () => abrirNovaMovimentacao("despesa"));
+    $("#dash-nova-despesa").addEventListener("click", () => abrirLancamentoRapido("despesa"));
     $("#dash-personalizar").addEventListener("click", abrirPersonalizarDash);
+    const btnImportarDash = $("#dash-importar");
+    if (btnImportarDash) btnImportarDash.addEventListener("click", abrirImportarExtrato);
+    const btnBotDash = $("#dash-bot");
+    if (btnBotDash) btnBotDash.addEventListener("click", abrirBot);
+    const btnRelDash = $("#dash-relatorios");
+    if (btnRelDash) btnRelDash.addEventListener("click", () => navegar("relatorios"));
     const btnCompDash = $("#dash-compartilhar");
     if (btnCompDash) btnCompDash.addEventListener("click", () =>
       compartilharResumo(`Poupaí — Resumo de ${per.rotulo}`, rec, des, resultado, saldo));
@@ -2217,6 +2479,7 @@
           <div class="campo"><label>Observações</label><input name="observacoes" value="${esc(ed?.observacoes || "")}"></div>
           ${ed ? "" : camposRecorrencia()}
         </div>
+        ${campoComprovanteHTML(ed?.comprovante || null)}
         <div class="form-acoes">
           <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar receita"}</button>
           ${ed ? '<button class="btn btn-painel" type="button" id="rec-cancelar">Cancelar edição</button>' : ""}
@@ -2237,7 +2500,7 @@
         <div class="mov2-dia"><span>${rotuloDia(dia)}</span><span>${fmtData(dia)} · ${itens.length} lançamento${itens.length > 1 ? "s" : ""}</span></div>
         ${itens.map((r) => `
         <div class="mov2-item">
-          <span class="cat-selo rec" aria-hidden="true">${esc(inicialCategoria(r))}</span>
+          <span class="cat-selo rec" aria-hidden="true">${esc(inicialCategoria(r))}</span>${miniaturaComprovante(r, "receitas")}
           <div class="mov2-txt"><b>${esc(r.descricao)}</b>
             <span class="mov2-meta"><span>${esc(nomeCategoria(r.categoria_id))}</span>${r.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}${r.observacoes ? `<span>${esc(r.observacoes)}</span>` : ""}</span></div>
           <div class="mov2-lado"><span class="mov2-valor positivo">+ ${fmt(r.valor)}</span>
@@ -2253,6 +2516,7 @@
     </section>`;
 
     ligarToggleRecorrencia($("#form-receita"));
+    const lerFotoRec = ligarCampoComprovante($("#form-receita"), ed?.comprovante || null);
     $("#form-receita").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const liberar = ocuparBotao(ev.target);
@@ -2267,7 +2531,9 @@
           periodicidade: fd.get("periodicidade") || "",
           observacoes: fd.get("observacoes") || "",
         };
-        if (receitaEditando) { await S.update("receitas", receitaEditando, row); receitaEditando = null; mensagem("Receita atualizada."); }
+        const fotoRec = lerFotoRec();
+        if (fotoRec !== undefined) row.comprovante = fotoRec;
+        if (receitaEditando) { await gravarComComprovante("receitas", row, receitaEditando); receitaEditando = null; mensagem("Receita atualizada."); }
         else {
           const qtd = lerRepeticoes(ev.target);
           const n = await criarComRepeticoes("receitas", row, qtd);
@@ -2348,6 +2614,7 @@
           <div class="campo"><label>Observações</label><input name="observacoes" value="${esc(ed?.observacoes || "")}"></div>
           ${ed ? "" : camposRecorrencia()}
         </div>
+        ${campoComprovanteHTML(ed?.comprovante || null)}
         <div class="form-acoes">
           <button class="btn btn-verde" type="submit">${ed ? "Salvar alterações" : "Adicionar despesa"}</button>
           ${ed ? '<button class="btn btn-painel" type="button" id="des-cancelar">Cancelar edição</button>' : ""}
@@ -2370,7 +2637,7 @@
         <div class="mov2-dia"><span>${rotuloDia(dia)}</span><span>${fmtData(dia)} · ${itens.length} lançamento${itens.length > 1 ? "s" : ""}</span></div>
         ${itens.map((x) => `
         <div class="mov2-item">
-          <span class="cat-selo des" aria-hidden="true">${esc(inicialCategoria(x))}</span>
+          <span class="cat-selo des" aria-hidden="true">${esc(inicialCategoria(x))}</span>${miniaturaComprovante(x, "despesas")}
           <div class="mov2-txt"><b>${esc(x.descricao)}</b>
             <span class="mov2-meta"><span>${esc(nomeCategoria(x.categoria_id))}</span><span class="tag ${x.paga ? "tag-paga" : "tag-pendente"}">${x.paga ? "paga" : "pendente"}</span>${x.tipo === "fixa" ? '<span class="tag tag-tipo">fixa</span>' : ""}${x.recorrente ? '<span class="tag tag-recorrente">Recorrente</span>' : ""}${x.vencimento ? `<span>vence ${fmtData(x.vencimento)}</span>` : ""}</span></div>
           <div class="mov2-lado"><span class="mov2-valor negativo">− ${fmt(x.valor)}</span>
@@ -2403,6 +2670,7 @@
     </section>`;
 
     ligarToggleRecorrencia($("#form-despesa"));
+    const lerFotoDes = ligarCampoComprovante($("#form-despesa"), ed?.comprovante || null);
     $("#form-despesa").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const liberar = ocuparBotao(ev.target);
@@ -2420,7 +2688,9 @@
           periodicidade: fd.get("periodicidade") || "",
           observacoes: fd.get("observacoes") || "",
         };
-        if (despesaEditando) { await S.update("despesas", despesaEditando, row); despesaEditando = null; mensagem("Despesa atualizada."); }
+        const fotoDes = lerFotoDes();
+        if (fotoDes !== undefined) row.comprovante = fotoDes;
+        if (despesaEditando) { await gravarComComprovante("despesas", row, despesaEditando); despesaEditando = null; mensagem("Despesa atualizada."); }
         else {
           const qtd = lerRepeticoes(ev.target);
           const n = await criarComRepeticoes("despesas", row, qtd);
@@ -2624,6 +2894,12 @@
         .reduce((a, c) => a + Number(c.valor_total) / Number(c.parcelas_total), 0);
       return `
       <section class="painel">
+        <div class="cartao-visual" aria-label="Cartão ${esc(cartao.nome)}">
+          <div class="cv-topo"><img src="assets/logo-icon.png" alt="" width="30" height="30"><span class="cv-nome">${esc(cartao.nome)}</span><span class="cv-bandeira">${esc(cartao.bandeira || "")}</span></div>
+          <div class="cv-rotulo">Limite disponível</div>
+          <div class="cv-disponivel">${fmt(disp)}</div>
+          <div class="cv-rodape"><span>fecha dia ${cartao.dia_fechamento} · vence dia ${cartao.dia_vencimento}</span><span>${String(pct).replace(".", ",")}% usado</span></div>
+        </div>
         <h3>${esc(cartao.nome)} <span class="sub">${esc(cartao.bandeira || "")} · fecha dia ${cartao.dia_fechamento} · vence dia ${cartao.dia_vencimento}</span></h3>
         <div class="extrato extrato-compacto">
           <div class="extrato-item"><div class="rotulo">Limite total</div><div class="valor">${fmt(cartao.limite_total)}</div></div>
@@ -3818,7 +4094,319 @@
   }
 
   // Exposto para testes automatizados (parsers puros, sem efeito colateral).
-  window.GranaImport = { parseCSV, parseOFX, parseTextoFatura, parseValorFlex, parseDataFlex, sugerirCategoria, mesCorrente, cartoesFaturaPendentes, lerHistoricoFaturas, abrirDetalheFatura, lerFaturasPagas, registroFaturaPaga, idsComprasLiberadas, liberacaoLimite, abrirPagamentoFatura, desfazerPagamentoFatura, faturasDerivadas, listarFaturas, parcelasDoMes, resolverFatura };
+  window.GranaImport = { parseCSV, parseOFX, parseExtratoCSV, parseExtratoOFX, sugerirCategoriaExtrato, ehDuplicadoExtrato, regrasAprendidas, parseTextoFatura, parseValorFlex, parseDataFlex, sugerirCategoria, mesCorrente, cartoesFaturaPendentes, lerHistoricoFaturas, abrirDetalheFatura, lerFaturasPagas, registroFaturaPaga, idsComprasLiberadas, liberacaoLimite, abrirPagamentoFatura, desfazerPagamentoFatura, faturasDerivadas, listarFaturas, parcelasDoMes, resolverFatura };
+
+
+  // ---------------- Importar extrato bancário OFX/CSV (v28) ----------------
+  // Diferente da fatura do cartão: aqui entram receitas E despesas do
+  // extrato da conta. Leitura 100% local, prévia obrigatória, duplicados
+  // desmarcados, limite de 1000 lançamentos por arquivo. As correções de
+  // categoria viram regra do usuário (configuracoes, com RLS — sem tabela
+  // nova) e são reaplicadas nas próximas importações.
+  const LIMITE_EXTRATO = 1000;
+  const RE_LINHA_SALDO = /saldo anterior|saldo final|saldo do dia|saldo atual|total de creditos|total de debitos/;
+
+  function parseExtratoOFX(texto) {
+    const blocos = String(texto || "").match(/<STMTTRN>[\s\S]*?<\/STMTTRN>/gi) || [];
+    const pegar = (bloco, tag) => {
+      const m = bloco.match(new RegExp(`<${tag}>([^<\\r\\n]+)`, "i"));
+      return m ? m[1].trim() : "";
+    };
+    const itens = [];
+    for (const b of blocos) {
+      const bruto = parseValorFlex(pegar(b, "TRNAMT"));
+      const data = parseDataFlex(pegar(b, "DTPOSTED"));
+      const descricao = (pegar(b, "MEMO") || pegar(b, "NAME")).trim();
+      const trn = pegar(b, "TRNTYPE").toUpperCase();
+      if (!data || !descricao || bruto === null || bruto === 0) continue;
+      if (RE_LINHA_SALDO.test(norm(descricao))) continue;
+      const tipo = bruto > 0 ? "receita" : bruto < 0 ? "despesa"
+        : (trn === "CREDIT" ? "receita" : "despesa");
+      itens.push({ data, descricao, valor: C.round2(Math.abs(bruto)), tipo,
+        fitid: pegar(b, "FITID") || "" });
+    }
+    return itens;
+  }
+
+  function parseExtratoCSV(texto) {
+    const linhas = String(texto || "").replace(/^﻿/, "")
+      .split(/\r?\n/).filter((l) => l.trim());
+    if (!linhas.length) return [];
+    const sep = linhas.slice(0, 6).some((l) => l.includes(";")) ? ";" : ",";
+    let mapa = null, inicio = 0;
+    for (let i = 0; i < Math.min(8, linhas.length); i++) {
+      const cels = dividirCSV(linhas[i], sep).map((c) => norm(c));
+      const idx = {
+        data: cels.findIndex((c) => /^(data|date|dt|dia)/.test(c)),
+        desc: cels.findIndex((c) => /descri|titulo|historico|lancamento|estabelecimento|memo|nome|detalhe|movimentacao/.test(c)),
+        valor: cels.findIndex((c) => /^valor|amount|quantia|value/.test(c)),
+        debito: cels.findIndex((c) => /debito|saida|debit/.test(c)),
+        credito: cels.findIndex((c) => /credito|entrada|credit/.test(c)),
+        tipo: cels.findIndex((c) => /^(tipo|d\/c|natureza)/.test(c)),
+      };
+      if (idx.data >= 0 && (idx.valor >= 0 || idx.debito >= 0 || idx.credito >= 0)) {
+        mapa = idx; inicio = i + 1; break;
+      }
+    }
+    const itens = [];
+    for (let i = inicio; i < linhas.length; i++) {
+      const cels = dividirCSV(linhas[i], sep);
+      let data = null, descricao = "", valor = null, tipo = null;
+      if (mapa) {
+        data = parseDataFlex(cels[mapa.data]);
+        descricao = mapa.desc >= 0 ? (cels[mapa.desc] || "")
+          : (cels.find((c, j) => j !== mapa.data && c && parseValorFlex(c) === null && !parseDataFlex(c)) || "");
+        const deb = mapa.debito >= 0 ? parseValorFlex(cels[mapa.debito]) : null;
+        const cred = mapa.credito >= 0 ? parseValorFlex(cels[mapa.credito]) : null;
+        if (deb) { valor = Math.abs(deb); tipo = "despesa"; }
+        else if (cred) { valor = Math.abs(cred); tipo = "receita"; }
+        else if (mapa.valor >= 0) {
+          const v = parseValorFlex(cels[mapa.valor]);
+          if (v !== null && v !== 0) {
+            valor = Math.abs(v);
+            const t = mapa.tipo >= 0 ? norm(cels[mapa.tipo]) : "";
+            tipo = /^d|debito|saida/.test(t) ? "despesa"
+              : /^c|credito|entrada/.test(t) ? "receita"
+              : (v < 0 ? "despesa" : "receita");
+          }
+        }
+      } else {
+        // Sem cabeçalho: data + valor assinado + maior texto como descrição.
+        let jData = -1, jValor = -1;
+        cels.forEach((c, j) => {
+          if (jData < 0 && /^\d{1,4}[/\-.]\d{1,2}([/\-.]\d{1,4})?$/.test(c.trim())) {
+            const d = parseDataFlex(c); if (d) { data = d; jData = j; }
+          }
+        });
+        cels.forEach((c, j) => {
+          if (j !== jData && jValor < 0 && /[.,]\d{2}$/.test(c.trim())) {
+            const v = parseValorFlex(c);
+            if (v !== null && v !== 0) { valor = Math.abs(v); tipo = v < 0 ? "despesa" : "receita"; jValor = j; }
+          }
+        });
+        descricao = cels.filter((c, j) => j !== jData && j !== jValor && c)
+          .sort((a, b) => b.length - a.length)[0] || "";
+      }
+      descricao = String(descricao).trim();
+      if (!data || !descricao || !valor || !tipo) continue;
+      if (RE_LINHA_SALDO.test(norm(descricao))) continue;
+      itens.push({ data, descricao, valor: C.round2(valor), tipo, fitid: "" });
+    }
+    return itens;
+  }
+
+  // Regras aprendidas: [{ termo, categoria_id, tipo }] em configuracoes.
+  function regrasAprendidas() {
+    try {
+      const r = JSON.parse((S.config && S.config.regras_categoria_importacao) || "[]");
+      return Array.isArray(r) ? r.filter((x) => x && x.termo && x.categoria_id) : [];
+    } catch (e) { return []; }
+  }
+  const REGRAS_RECEITA = [
+    [/salario|ordenado/, ["salario", "folha de pagamento", "pagamento de salario"]],
+    [/freelance|autonom/, ["freelance", "servico prestado", "honorario"]],
+    [/investimento|rendimento/, ["rendimento", "dividendo", "juros", "cdb", "tesouro"]],
+    [/venda/, ["venda", "shopee", "mercado livre"]],
+  ];
+  function sugerirCategoriaExtrato(descricao, tipo) {
+    const nd = norm(descricao);
+    const cats = (S.dados?.categorias || []).filter((c) => c.tipo === tipo || c.tipo === "ambos");
+    if (!nd || !cats.length) return null;
+    // 1) regra aprendida do usuário vence tudo.
+    for (const r of regrasAprendidas()) {
+      if (r.tipo === tipo && nd.includes(norm(r.termo)) &&
+          cats.some((c) => c.id === r.categoria_id)) return r.categoria_id;
+    }
+    // 2) nome da categoria na descrição.
+    let melhor = null;
+    const considerar = (id, pontos) => { if (id && (!melhor || pontos > melhor.pontos)) melhor = { id, pontos }; };
+    for (const c of cats) {
+      const nc = norm(c.nome);
+      if (nc.length >= 4 && nd.includes(nc)) considerar(c.id, 100 + nc.length);
+    }
+    // 3) palavras-chave (despesa: regras da fatura; receita: regras próprias).
+    const regras = tipo === "despesa" ? REGRAS_CATEGORIA : REGRAS_RECEITA;
+    for (const [padraoNome, chaves] of regras) {
+      const alvo = cats.find((c) => padraoNome.test(norm(c.nome)));
+      if (!alvo) continue;
+      for (const k of chaves) if (nd.includes(norm(k))) considerar(alvo.id, norm(k).length);
+    }
+    return melhor ? melhor.id : null;
+  }
+  function ehDuplicadoExtrato(item) {
+    const lista = item.tipo === "receita" ? (S.dados?.receitas || []) : (S.dados?.despesas || []);
+    return lista.some((x) =>
+      (item.fitid && String(x.observacoes || "").includes("FITID:" + item.fitid)) ||
+      (x.data === item.data && C.round2(x.valor) === C.round2(item.valor) &&
+       descricaoParecida(x.descricao, item.descricao)));
+  }
+
+  let extItens = [], extNomeArquivo = "";
+  function abrirImportarExtrato() {
+    const modal = $("#modal");
+    if (!modal) return;
+    modal.innerHTML = `
+    <div class="modal-fundo"><div class="modal-card largo" role="dialog" aria-modal="true" aria-label="Importar extrato bancário">
+      <div class="modal-cab"><h3>Importar extrato bancário</h3>
+        <button class="btn-icone" id="ext-fechar" type="button" aria-label="Fechar">${icone("x", 18)}</button></div>
+      <div id="ext-corpo">
+        <div class="campo"><label>Arquivo do extrato (OFX ou CSV)</label>
+          <input type="file" id="ext-arquivo" accept=".ofx,.csv,text/csv"></div>
+        <p class="imp-ajuda">${icone("escudo", 15)}<span>O arquivo é lido no seu navegador e <b>não sai do seu aparelho</b>. Você revisa tudo antes de gravar; possíveis duplicados já vêm desmarcados.</span></p>
+        <p class="imp-ajuda"><span>Exporte o extrato pelo app ou internet banking do seu banco (OFX ou CSV), até ${LIMITE_EXTRATO} lançamentos por arquivo. Entradas viram receitas e saídas viram despesas pagas.</span></p>
+        <div id="ext-estado"></div>
+        <div class="form-acoes"><button class="btn btn-painel" type="button" id="ext-cancelar">Cancelar</button></div>
+      </div>
+    </div></div>`;
+    $("#ext-fechar").addEventListener("click", fecharModal);
+    $("#ext-cancelar").addEventListener("click", fecharModal);
+    const fundo = $(".modal-fundo", modal);
+    if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharModal(); });
+    const inp = $("#ext-arquivo");
+    inp.addEventListener("change", async () => {
+      const arq = inp.files && inp.files[0]; inp.value = "";
+      if (!arq) return;
+      extNomeArquivo = arq.name || "extrato";
+      const estado = $("#ext-estado");
+      estado.innerHTML = `<p class="imp-lendo">Lendo arquivo...</p>`;
+      try {
+        const texto = await lerTextoArquivo(arq);
+        const itens = extNomeArquivo.toLowerCase().endsWith(".ofx")
+          ? parseExtratoOFX(texto) : parseExtratoCSV(texto);
+        if (!itens.length) {
+          estado.innerHTML = `<div class="vazio" style="margin-top:1rem">Nenhum lançamento reconhecido neste arquivo. Confira se ele é o extrato exportado do banco em OFX ou CSV.</div>`;
+          return;
+        }
+        if (itens.length > LIMITE_EXTRATO) {
+          estado.innerHTML = `<p class="imp-erro">Este arquivo tem ${itens.length} lançamentos — o limite é ${LIMITE_EXTRATO} por importação. Exporte um período menor (por exemplo, mês a mês) e importe em partes.</p>`;
+          return;
+        }
+        extItens = itens.map((it) => {
+          const duplicado = ehDuplicadoExtrato(it);
+          const sugerida = sugerirCategoriaExtrato(it.descricao, it.tipo);
+          return { ...it, duplicado, incluir: !duplicado,
+            categoria_id: sugerida, categoria_sugerida: sugerida };
+        });
+        renderRevisaoExtrato();
+      } catch (e) {
+        estado.innerHTML = `<p class="imp-erro">${esc(e.message || "Não foi possível ler o arquivo.")}</p>`;
+      }
+    });
+    prepararDialogo(modal);
+  }
+  function renderRevisaoExtrato() {
+    const corpo = $("#ext-corpo");
+    if (!corpo) return;
+    const dups = extItens.filter((i) => i.duplicado).length;
+    corpo.innerHTML = `
+      <p class="imp-resumo"><b>${extItens.length}</b> lançamentos lidos de <b>${esc(extNomeArquivo)}</b>${dups ? ` · <b>${dups}</b> possível(is) duplicado(s) já desmarcado(s)` : ""}.
+        Revise tipo, descrição e categoria — o que você corrigir, o Poupaí aprende para a próxima importação.</p>
+      <div class="tabela-wrap imp-wrap"><table class="imp-tab">
+        <thead><tr><th aria-label="Incluir"></th><th>Data</th><th>Tipo</th><th>Descrição</th><th>Categoria</th><th class="num">Valor (R$)</th></tr></thead>
+        <tbody>${extItens.map((it, i) => `
+          <tr data-linha="${i}" class="${it.incluir ? "" : "imp-fora"}">
+            <td><input type="checkbox" class="ext-inc" ${it.incluir ? "checked" : ""} aria-label="Incluir lançamento"></td>
+            <td><input type="date" class="ext-data" value="${it.data}" aria-label="Data"></td>
+            <td><select class="ext-tipo" aria-label="Tipo">
+              <option value="despesa" ${it.tipo === "despesa" ? "selected" : ""}>Despesa</option>
+              <option value="receita" ${it.tipo === "receita" ? "selected" : ""}>Receita</option></select></td>
+            <td><input type="text" class="ext-desc" value="${esc(it.descricao)}" aria-label="Descrição">${it.duplicado ? '<span class="tag-duplicada">possível duplicado</span>' : ""}</td>
+            <td><select class="ext-cat" aria-label="Categoria"><option value="">Sem categoria</option>${opcoesCategorias(it.tipo, it.categoria_id || "")}</select></td>
+            <td class="num"><input type="text" class="ext-valor" inputmode="numeric" data-mascara-valor value="${valorCampo(it.valor)}" aria-label="Valor"></td>
+          </tr>`).join("")}</tbody>
+      </table></div>
+      <div class="imp-rodape">
+        <span id="ext-total" aria-live="polite"></span>
+        <div class="form-acoes">
+          <button class="btn btn-painel" type="button" id="ext-voltar">Voltar</button>
+          <button class="btn btn-verde" type="button" id="ext-importar">Importar selecionados</button>
+        </div>
+      </div>`;
+    const tbody = $("tbody", corpo);
+    const sincronizar = (ev) => {
+      const tr = ev.target.closest("tr[data-linha]");
+      if (!tr) return;
+      const it = extItens[Number(tr.dataset.linha)];
+      const tipoNovo = $(".ext-tipo", tr).value;
+      it.incluir = $(".ext-inc", tr).checked;
+      it.data = $(".ext-data", tr).value;
+      it.descricao = $(".ext-desc", tr).value;
+      it.valor = parseValor($(".ext-valor", tr).value);
+      if (tipoNovo !== it.tipo) {
+        it.tipo = tipoNovo;
+        it.categoria_id = sugerirCategoriaExtrato(it.descricao, it.tipo);
+        it.categoria_sugerida = it.categoria_id;
+        $(".ext-cat", tr).innerHTML = `<option value="">Sem categoria</option>${opcoesCategorias(it.tipo, it.categoria_id || "")}`;
+      } else it.categoria_id = $(".ext-cat", tr).value || null;
+      tr.classList.toggle("imp-fora", !it.incluir);
+      atualizarTotalExtrato();
+    };
+    tbody.addEventListener("input", sincronizar);
+    tbody.addEventListener("change", sincronizar);
+    $("#ext-voltar").addEventListener("click", abrirImportarExtrato);
+    $("#ext-importar").addEventListener("click", (ev) => executarImportacaoExtrato(ev.currentTarget));
+    atualizarTotalExtrato();
+  }
+  function atualizarTotalExtrato() {
+    const el = $("#ext-total");
+    if (!el) return;
+    const sel = extItens.filter((i) => i.incluir);
+    const entra = sel.filter((i) => i.tipo === "receita").reduce((a, i) => a + (Number(i.valor) || 0), 0);
+    const sai = sel.filter((i) => i.tipo === "despesa").reduce((a, i) => a + (Number(i.valor) || 0), 0);
+    el.textContent = sel.length
+      ? `${sel.length} selecionado(s) · entra ${fmt(entra)} · sai ${fmt(sai)}`
+      : "Nenhum lançamento selecionado";
+    const btn = $("#ext-importar");
+    if (btn) btn.disabled = !sel.length;
+  }
+  async function executarImportacaoExtrato(btn) {
+    const sel = extItens.filter((i) => i.incluir);
+    if (!sel.length) { mensagem("Marque pelo menos um lançamento para importar.", "erro"); return; }
+    btn.disabled = true;
+    let ok = 0;
+    try {
+      for (const it of sel) {
+        const obs = "Importado do extrato" + (it.fitid ? ` · FITID:${it.fitid}` : "");
+        if (it.tipo === "receita") {
+          await S.insert("receitas", {
+            descricao: V.texto(it.descricao), valor: V.valor(it.valor),
+            categoria_id: it.categoria_id || null, data: V.data(it.data),
+            recorrente: false, periodicidade: "", observacoes: obs,
+          });
+        } else {
+          await S.insert("despesas", {
+            descricao: V.texto(it.descricao), valor: V.valor(it.valor),
+            categoria_id: it.categoria_id || null, data: V.data(it.data),
+            vencimento: null, tipo: "variavel", paga: true,
+            recorrente: false, periodicidade: "", observacoes: obs,
+          });
+        }
+        ok++;
+      }
+      // Aprendizado: categoria corrigida na revisão vira regra do usuário.
+      const regras = regrasAprendidas();
+      let aprendeu = 0;
+      for (const it of sel) {
+        if (!it.categoria_id || it.categoria_id === it.categoria_sugerida) continue;
+        const termo = norm(it.descricao).replace(/\d+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+        if (termo.length < 3) continue;
+        const ex = regras.find((r) => r.tipo === it.tipo && norm(r.termo) === termo);
+        if (ex) ex.categoria_id = it.categoria_id;
+        else regras.push({ termo, categoria_id: it.categoria_id, tipo: it.tipo });
+        aprendeu++;
+      }
+      if (aprendeu) {
+        try { await S.saveConfig("regras_categoria_importacao", JSON.stringify(regras.slice(-200))); }
+        catch (e) { /* aprendizado é conveniência; a importação já valeu */ }
+      }
+      mensagem(`${ok} lançamento(s) importado(s) do extrato${aprendeu ? ` · ${aprendeu} regra(s) de categoria aprendida(s)` : ""}.`);
+      fecharModal();
+      navegar(paginaAtual);
+    } catch (e) {
+      tratarErro(e);
+      if (ok) mensagem(`${ok} lançamento(s) já tinham sido importados antes do erro.`, "erro");
+    } finally { if (document.contains(btn)) btn.disabled = false; }
+  }
 
   // ---------------- Metas ----------------
   let metaEditando = null;
@@ -3947,7 +4535,197 @@
   }
   const numBR = (v) => String(C.round2(v)).replace(".", ",");
 
+  // ---------------- Relatório de Imposto de Renda ----------------
+  // Resumo de apoio à declaração, dos lançamentos reais do ano-calendário.
+  // A classificação marcada pelo usuário vive em configuracoes
+  // (chave ir_classificacoes, JSON, RLS existente — sem tabela nova) e
+  // nunca altera lançamento nem total: só muda o grupo no relatório.
+  let relTipo = "resumo"; // "resumo" | "ir"
+  let irAno = null;
+  const ROTULO_CLASSE_IR = { tributavel: "Tributáveis", isenta: "Isentas e não tributáveis",
+    exclusiva: "Tributação exclusiva/definitiva", a_classificar: "A classificar" };
+  const ROTULO_TIPO_IR = { saude: "Saúde", educacao: "Educação", previdencia: "Previdência",
+    outra: "Outra dedutível", nao_dedutivel: "Não dedutível", a_classificar: "A classificar" };
+  function classificacoesIR() {
+    try { return JSON.parse(S.config.ir_classificacoes || "{}") || {}; }
+    catch (e) { return {}; }
+  }
+  function seletorTipoRelatorio() {
+    return `<div class="no-print" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:var(--esp-secao)" role="group" aria-label="Tipo de relatório">
+      <button class="chip" type="button" data-rel-tipo="resumo" aria-pressed="${relTipo === "resumo"}" style="${relTipo === "resumo" ? "border-color:var(--verde);color:var(--verde-texto);font-weight:700" : ""}">Resumo financeiro</button>
+      <button class="chip" type="button" data-rel-tipo="ir" aria-pressed="${relTipo === "ir"}" style="${relTipo === "ir" ? "border-color:var(--verde);color:var(--verde-texto);font-weight:700" : ""}">Imposto de Renda</button>
+    </div>`;
+  }
+  function ligarSeletorTipoRelatorio() {
+    $$("[data-rel-tipo]").forEach((b) => b.addEventListener("click", () => {
+      relTipo = b.dataset.relTipo; renderRelatorios();
+    }));
+  }
+  function baixarTexto(nome, texto) {
+    const blob = new Blob([texto], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function renderRelatorioIR() {
+    const d = S.dados;
+    const hoje = new Date();
+    const anosDados = new Set([hoje.getFullYear() - 1, hoje.getFullYear()]);
+    [...d.receitas, ...d.despesas, ...(d.extras || [])].forEach((x) => {
+      const a = Number(String(x.data || "").slice(0, 4));
+      if (a > 2000) anosDados.add(a);
+    });
+    const anos = [...anosDados].sort((a, b) => b - a);
+    if (!irAno || !anos.includes(irAno)) irAno = anos.includes(hoje.getFullYear() - 1) ? hoje.getFullYear() - 1 : anos[0];
+    const r = C.relatorioIR(d, irAno, classificacoesIR());
+    const vazio = !r.receitas.length && !r.despesas.length;
+    const agora = new Date();
+    const dois = (n) => String(n).padStart(2, "0");
+    const geradoEm = `${dois(agora.getDate())}/${dois(agora.getMonth() + 1)}/${agora.getFullYear()} às ${dois(agora.getHours())}:${dois(agora.getMinutes())}`;
+    const aviso = "Resumo de apoio montado dos seus lançamentos no Poupaí. Não substitui os informes oficiais (empregador, banco, plano de saúde), o programa da Receita Federal nem um contador — confira cada valor antes de declarar. A classificação é sugerida pelo nome da categoria e pode ser ajustada lançamento a lançamento.";
+    const tabGrupo = (g) => g.porFonte && g.porFonte.length
+      ? `<div class="tabela-wrap"><table><thead><tr><th>Fonte/categoria</th><th class="num">Lançamentos</th><th class="num">Total</th></tr></thead><tbody>${g.porFonte.map((f) => `<tr><td>${esc(f.nome)}</td><td class="num">${f.itens}</td><td class="num">${fmt(f.total)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Total</td><td class="num">${g.itens}</td><td class="num">${fmt(g.total)}</td></tr></tfoot></table></div>`
+      : '<div class="vazio">Nenhum lançamento neste grupo no ano.</div>';
+    const tabDed = (g) => g.porCategoria && g.porCategoria.length
+      ? `<div class="tabela-wrap"><table><thead><tr><th>Categoria</th><th class="num">Lançamentos</th><th class="num">Total pago</th></tr></thead><tbody>${g.porCategoria.map((f) => `<tr><td>${esc(f.nome)}</td><td class="num">${f.itens}</td><td class="num">${fmt(f.total)}</td></tr>`).join("")}</tbody><tfoot><tr><td>Total</td><td class="num">${g.itens}</td><td class="num">${fmt(g.total)}</td></tr></tfoot></table></div>`
+      : '<div class="vazio">Nenhuma despesa paga neste tipo no ano.</div>';
+    const opcoesRec = (atual) => C.CLASSES_RECEITA_IR.map((c) =>
+      `<option value="${c}"${c === atual ? " selected" : ""}>${ROTULO_CLASSE_IR[c]}</option>`).join("");
+    const opcoesDes = (atual) => C.TIPOS_DEDUTIVEL_IR.map((t) =>
+      `<option value="${t}"${t === atual ? " selected" : ""}>${ROTULO_TIPO_IR[t]}</option>`).join("");
+    const detalhe = [
+      ...r.receitas.map((x) => `<tr><td>${fmtData(x.data)}</td><td>${esc(x.descricao)}</td><td>${esc(x.fonte)}</td><td>Receita</td><td class="num">${fmt(x.valor)}</td><td class="no-print"><select data-ir-classe="${x.origem}:${esc(x.id)}" aria-label="Classificação no IR">${opcoesRec(x.classe)}</select></td><td class="print-only">${ROTULO_CLASSE_IR[x.classe]}</td></tr>`),
+      ...r.despesas.map((x) => `<tr><td>${fmtData(x.data)}</td><td>${esc(x.descricao)}${x.paga ? "" : ' <span class="tag tag-pendente">pendente</span>'}</td><td>${esc(x.fonte)}</td><td>Despesa</td><td class="num">${fmt(x.valor)}</td><td class="no-print"><select data-ir-classe="despesa:${esc(x.id)}" aria-label="Tipo dedutível no IR">${opcoesDes(x.tipoIR)}</select></td><td class="print-only">${ROTULO_TIPO_IR[x.tipoIR]}</td></tr>`),
+    ].join("");
+
+    $("#pagina").innerHTML = `
+    <header class="imp-cabecalho print-only">
+      <div class="imp-marca-linha">
+        <img class="imp-logo" src="assets/logo-icon.png" alt="" width="38" height="38">
+        <div class="imp-id"><div class="imp-marca">Poupa<span>í</span></div>
+        <div class="imp-slogan">Seu dinheiro. Seu controle. Sua inteligência.</div></div>
+      </div>
+      <h1 class="imp-titulo">Imposto de Renda — ano-calendário ${irAno}</h1>
+      <div class="imp-meta-grade">
+        <div class="imp-meta-item"><div class="imp-rotulo">Titular</div><div class="imp-meta-valor">${S.profile?.nome ? esc(S.profile.nome) : "—"}</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Ano-calendário</div><div class="imp-meta-valor">${irAno}</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Gerado em</div><div class="imp-meta-valor">${geradoEm}</div></div>
+        <div class="imp-meta-item"><div class="imp-rotulo">Base</div><div class="imp-meta-valor">Lançamentos do Poupaí</div></div>
+      </div>
+      <p class="imp-vazio">${aviso}</p>
+    </header>
+    <h2 class="pagina-titulo no-print">Relatórios</h2>
+    ${seletorTipoRelatorio()}
+    <div class="no-print" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:var(--esp-secao)">
+      <label class="campo" style="min-width:180px"><span>Ano-calendário</span>
+        <select id="ir-ano">${anos.map((a) => `<option value="${a}"${a === irAno ? " selected" : ""}>${a}</option>`).join("")}</select></label>
+    </div>
+    <p class="pagina-sub no-print">${aviso}</p>
+    ${vazio ? `<section class="painel"><div class="vazio">Nenhum lançamento em ${irAno}. Quando houver receitas ou despesas nesse ano, o resumo do IR aparece aqui.</div></section>` : `
+    <div class="extrato rel-tela" role="group" aria-label="Resumo do ano-calendário">
+      <div class="extrato-item"><div class="rotulo">Receitas tributáveis</div><div class="valor positivo">${fmt(r.receitasPorClasse.tributavel.total)}</div><div class="extra">${irAno}</div></div>
+      <div class="extrato-item"><div class="rotulo">Isentas + exclusiva</div><div class="valor positivo">${fmt(C.round2(r.receitasPorClasse.isenta.total + r.receitasPorClasse.exclusiva.total))}</div><div class="extra">${irAno}</div></div>
+      <div class="extrato-item"><div class="rotulo">Despesas dedutíveis pagas</div><div class="valor negativo">${fmt(r.totalDedutivel)}</div><div class="extra">${irAno}</div></div>
+      <div class="extrato-item"><div class="rotulo">A classificar</div><div class="valor">${fmt(r.receitasPorClasse.a_classificar.total)}</div><div class="extra">receitas sem grupo definido</div></div>
+    </div>
+    ${C.CLASSES_RECEITA_IR.map((c, i) => `
+    <section class="painel"><h3 class="no-print">Receitas — ${ROTULO_CLASSE_IR[c]}</h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">0${i + 1}</span>Receitas — ${ROTULO_CLASSE_IR[c]}</h3>
+      ${tabGrupo(r.receitasPorClasse[c])}</section>`).join("")}
+    <section class="painel"><h3 class="no-print">Evolução mês a mês <span class="sub">(${irAno})</span></h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">05</span>Evolução mês a mês</h3>
+      <div class="tabela-wrap"><table><thead><tr><th>Mês</th><th class="num">Tributáveis</th><th class="num">Isentas</th><th class="num">Exclusiva</th><th class="num">A classificar</th><th class="num">Dedutíveis pagas</th><th class="num">Outras despesas pagas</th></tr></thead>
+      <tbody>${r.meses.map((m) => `<tr><td>${MESES[m.mes - 1]}</td><td class="num">${fmt(m.tributavel)}</td><td class="num">${fmt(m.isenta)}</td><td class="num">${fmt(m.exclusiva)}</td><td class="num">${fmt(m.a_classificar)}</td><td class="num">${fmt(m.dedutivel)}</td><td class="num">${fmt(m.outrasDespesas)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td>Ano</td><td class="num">${fmt(r.receitasPorClasse.tributavel.total)}</td><td class="num">${fmt(r.receitasPorClasse.isenta.total)}</td><td class="num">${fmt(r.receitasPorClasse.exclusiva.total)}</td><td class="num">${fmt(r.receitasPorClasse.a_classificar.total)}</td><td class="num">${fmt(r.totalDedutivel)}</td><td class="num">${fmt(r.outrasDespesas.total)}</td></tr></tfoot></table></div>
+    </section>
+    ${["saude", "educacao", "previdencia", "outra"].map((t, i) => `
+    <section class="painel"><h3 class="no-print">Dedutíveis pagas — ${ROTULO_TIPO_IR[t]}</h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">0${i + 6}</span>Dedutíveis pagas — ${ROTULO_TIPO_IR[t]}</h3>
+      ${tabDed(r.dedutiveisPorTipo[t])}</section>`).join("")}
+    <section class="painel"><h3 class="no-print">Outras despesas pagas por categoria</h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">10</span>Outras despesas pagas por categoria</h3>
+      ${tabDed(r.outrasDespesas)}
+      ${r.pendentes.itens ? `<p class="pagina-sub" style="margin-top:.7rem">Fora das somas: ${r.pendentes.itens} despesa(s) pendente(s) de ${irAno} somando ${fmt(r.pendentes.total)} — dedutível só conta depois de paga.</p>` : ""}
+    </section>
+    <section class="painel"><h3 class="no-print">Lançamentos do ano <span class="sub">(ajuste a classificação; o lançamento e os totais não mudam)</span></h3>
+      <h3 class="imp-h print-only"><span class="imp-h-num">11</span>Lançamentos do ano</h3>
+      <div class="tabela-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria/fonte</th><th>Tipo</th><th class="num">Valor</th><th>Classificação IR</th></tr></thead>
+      <tbody>${detalhe}</tbody></table></div>
+    </section>`}
+    <footer class="imp-assinatura print-only"><div class="imp-ass-txt">Poupaí — Feito por Lucas Carvalho</div></footer>
+    <section class="painel no-print"><h3>Exportar</h3>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+        <button class="btn btn-verde" id="ir-imprimir" type="button">Imprimir / PDF</button>
+        <button class="btn btn-painel" id="ir-csv" type="button">CSV</button>
+        <button class="btn btn-painel" id="ir-txt" type="button">Texto (.txt)</button>
+        <button class="btn btn-painel" id="ir-copiar" type="button">Copiar resumo</button>
+      </div>
+    </section>`;
+
+    ligarSeletorTipoRelatorio();
+    $("#ir-ano").addEventListener("change", (ev) => { irAno = Number(ev.target.value); renderRelatorioIR(); });
+    $$("[data-ir-classe]").forEach((sel) => sel.addEventListener("change", async () => {
+      const mapa = classificacoesIR();
+      mapa[sel.dataset.irClasse] = sel.value;
+      try {
+        await S.saveConfig("ir_classificacoes", JSON.stringify(mapa));
+        mensagem("Classificação salva. O lançamento e os totais não mudaram.");
+        renderRelatorioIR();
+      } catch (e) { tratarErro(e); renderRelatorioIR(); }
+    }));
+    const bloqueadoPrivacidade = () => {
+      if (!privacidadeValores) return false;
+      mensagem("Os valores estão ocultos pelo modo privacidade. Toque no olho para mostrá-los antes de exportar.", "erro");
+      return true;
+    };
+    const linhasCSV = () => {
+      const linhas = [["Imposto de Renda — ano-calendário", String(irAno)], ["Aviso", aviso], [],
+        ["Grupo", "Fonte/categoria", "Lançamentos", "Total (R$)"]];
+      C.CLASSES_RECEITA_IR.forEach((c) => {
+        const g = r.receitasPorClasse[c];
+        if (g.porFonte.length) g.porFonte.forEach((f) => linhas.push([`Receitas ${ROTULO_CLASSE_IR[c]}`, f.nome, f.itens, numBR(f.total)]));
+        else linhas.push([`Receitas ${ROTULO_CLASSE_IR[c]}`, "—", 0, numBR(0)]);
+      });
+      ["saude", "educacao", "previdencia", "outra"].forEach((t) => {
+        const g = r.dedutiveisPorTipo[t];
+        if (g.porCategoria.length) g.porCategoria.forEach((f) => linhas.push([`Dedutíveis pagas ${ROTULO_TIPO_IR[t]}`, f.nome, f.itens, numBR(f.total)]));
+        else linhas.push([`Dedutíveis pagas ${ROTULO_TIPO_IR[t]}`, "—", 0, numBR(0)]);
+      });
+      r.outrasDespesas.porCategoria.forEach((f) => linhas.push(["Outras despesas pagas", f.nome, f.itens, numBR(f.total)]));
+      linhas.push(["Pendentes (fora das somas)", "—", r.pendentes.itens, numBR(r.pendentes.total)], [],
+        ["Mês", "Tributáveis (R$)", "Isentas (R$)", "Exclusiva (R$)", "A classificar (R$)", "Dedutíveis pagas (R$)", "Outras despesas pagas (R$)"]);
+      r.meses.forEach((m) => linhas.push([MESES[m.mes - 1], numBR(m.tributavel), numBR(m.isenta), numBR(m.exclusiva), numBR(m.a_classificar), numBR(m.dedutivel), numBR(m.outrasDespesas)]));
+      linhas.push([], ["Data", "Descrição", "Categoria/fonte", "Tipo", "Valor (R$)", "Classificação IR", "Situação"]);
+      r.receitas.forEach((x) => linhas.push([fmtData(x.data), x.descricao, x.fonte, "Receita", numBR(x.valor), ROTULO_CLASSE_IR[x.classe], "recebida"]));
+      r.despesas.forEach((x) => linhas.push([fmtData(x.data), x.descricao, x.fonte, "Despesa", numBR(x.valor), ROTULO_TIPO_IR[x.tipoIR], x.paga ? "paga" : "pendente"]));
+      return linhas;
+    };
+    const textoResumo = () => {
+      const L = [`Poupaí — Imposto de Renda, ano-calendário ${irAno}`, aviso, ""];
+      C.CLASSES_RECEITA_IR.forEach((c) => L.push(`Receitas ${ROTULO_CLASSE_IR[c]}: ${fmt(r.receitasPorClasse[c].total)} (${r.receitasPorClasse[c].itens} lançamento(s))`));
+      ["saude", "educacao", "previdencia", "outra"].forEach((t) => L.push(`Dedutíveis pagas ${ROTULO_TIPO_IR[t]}: ${fmt(r.dedutiveisPorTipo[t].total)}`));
+      L.push(`Total dedutível pago: ${fmt(r.totalDedutivel)}`,
+        `Outras despesas pagas: ${fmt(r.outrasDespesas.total)}`,
+        `Pendentes fora das somas: ${r.pendentes.itens} lançamento(s), ${fmt(r.pendentes.total)}`, "",
+        "Mês a mês (tributáveis / dedutíveis pagas):");
+      r.meses.forEach((m) => L.push(`${MESES[m.mes - 1]}: ${fmt(m.tributavel)} / ${fmt(m.dedutivel)}`));
+      return L.join("\n");
+    };
+    $("#ir-imprimir").addEventListener("click", () => { if (!bloqueadoPrivacidade()) window.print(); });
+    $("#ir-csv").addEventListener("click", () => { if (!bloqueadoPrivacidade()) baixarCSV(`poupai-imposto-de-renda-${irAno}.csv`, linhasCSV()); });
+    $("#ir-txt").addEventListener("click", () => { if (!bloqueadoPrivacidade()) baixarTexto(`poupai-imposto-de-renda-${irAno}.txt`, textoResumo()); });
+    $("#ir-copiar").addEventListener("click", async () => {
+      if (bloqueadoPrivacidade()) return;
+      try {
+        await navigator.clipboard.writeText(textoResumo());
+        mensagem("Resumo do IR copiado.");
+      } catch (e) { mensagem("Não foi possível copiar neste navegador. Use o .txt.", "erro"); }
+    });
+  }
+
   function renderRelatorios() {
+    if (relTipo === "ir") { renderRelatorioIR(); return; }
     const d = S.dados;
     const libRel = liberacaoLimite();
     const hoje = new Date();
@@ -4018,6 +4796,7 @@
       <div class="imp-sum-item"><div class="imp-rotulo">Resultado · 12 meses</div><div class="imp-sum-valor ${classeSinal(totSerie.resultado)}">${fmt(totSerie.resultado)}</div><div class="imp-sum-extra">Série dos últimos 12 meses</div></div>
     </section>
     <h2 class="pagina-titulo no-print">Relatórios</h2>
+    ${seletorTipoRelatorio()}
     <p class="pagina-sub no-print">Gerados na hora, dos seus dados reais. Exporte em CSV (abre no Excel) ou imprima a página (Ctrl+P → PDF).</p>
     <div class="no-print" style="margin-bottom:var(--esp-secao)">
       <button class="btn btn-contorno btn-compartilhar" id="rel-compartilhar" type="button">${icone("compartilhar", 16)} Compartilhar resumo do mês</button>
@@ -4104,6 +4883,7 @@
       </div>
     </section>`;
 
+    ligarSeletorTipoRelatorio();
     $("#btn-imprimir").addEventListener("click", () => window.print());
     const btnCompRel = $("#rel-compartilhar");
     if (btnCompRel) btnCompRel.addEventListener("click", () =>
@@ -4788,6 +5568,7 @@
       <div style="display:flex;gap:.6rem;flex-wrap:wrap">
         <button class="btn btn-verde" id="btn-backup">Baixar backup completo (JSON)</button>
         <button class="btn btn-painel" id="btn-csv-dados">Exportar movimentações (CSV)</button>
+        <button class="btn btn-painel" id="btn-importar-extrato">${icone("upload", 16)} Importar extrato do banco (OFX/CSV)</button>
         ${S.modo === "local" ? '<button class="btn btn-perigo" id="btn-apagar-local">Apagar todos os dados locais</button>' : ""}
       </div>
     </section>`;
@@ -4849,6 +5630,8 @@
       baixarCSV(`poupai-movimentacoes-${hojeISO()}.csv`, linhas);
       mensagem("Movimentações exportadas (CSV).");
     });
+    const btnExtrato = $("#btn-importar-extrato");
+    if (btnExtrato) btnExtrato.addEventListener("click", abrirImportarExtrato);
     const apagar = $("#btn-apagar-local");
     if (apagar) apagar.addEventListener("click", async () => {
       if (!(await confirmarAcao("Apagar todos os dados locais", "Todos os dados do Poupaí salvos neste navegador são apagados. Faça backup antes de continuar.", "Apagar tudo"))) return;
@@ -4967,11 +5750,8 @@
     // movimentação já no tipo escolhido; clique fora fecha.
     const fabBtn = $("#acao-fab");
     if (fabBtn) {
-      fabBtn.addEventListener("click", (ev) => { ev.stopPropagation(); alternarFab(); });
-      const opRec = $("#acao-receita");
-      if (opRec) opRec.addEventListener("click", () => { fecharFab(); abrirNovaMovimentacao("receita"); });
-      const opDes = $("#acao-despesa");
-      if (opDes) opDes.addEventListener("click", () => { fecharFab(); abrirNovaMovimentacao("despesa"); });
+      // v28: o + abre direto a folha de lançamento rápido (valor primeiro).
+      fabBtn.addEventListener("click", (ev) => { ev.stopPropagation(); fecharFab(); abrirLancamentoRapido("despesa"); });
       document.addEventListener("click", (ev) => {
         const caixa = $("#acao-flut");
         if (caixa && !caixa.hidden && fabAberto && !caixa.contains(ev.target)) fecharFab();
