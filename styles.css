@@ -1550,3 +1550,9 @@ tbody tr:hover td{background:var(--superficie-2)}
 @media (prefers-reduced-motion: reduce){
   .saldo-fixo,.mov2-acoes,.mov-swipe-acoes{transition:none}
 }
+
+/* v27 — correção mobile: folhas/modais acima da barra do aparelho */
+@media(max-width:760px){
+  #modal .modal-card{padding-bottom:calc(1rem + env(safe-area-inset-bottom,0px))}
+  input[data-mascara-valor]{font-size:16px}
+}
