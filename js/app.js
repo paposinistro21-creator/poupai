@@ -122,6 +122,9 @@
     pontos: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
+    setaDir: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+    setaCima: '<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>',
+    setaBaixo: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
     escudo: '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4"/>',
     enviar: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     carteira: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
@@ -1104,7 +1107,7 @@
     ["Visão geral", ["dashboard"]],
     ["Financeiro", ["receitas", "despesas", "cartoes", "extras"]],
     ["Planejamento", ["metas"]],
-    ["Análises", ["relatorios"]],
+    ["Análises", ["relatorios"]], // + atalho PoupaBot (v35)
     ["Administração", ["config"]],
   ];
 
@@ -1114,8 +1117,14 @@
       return `<button class="nav-item ${id === paginaAtual ? "ativa" : ""}" data-pagina="${id}" data-nome="${nome}" aria-label="${nome}"${id === paginaAtual ? ' aria-current="page"' : ""}>
          <span class="ic">${icone(ic, 20)}</span><span class="nav-nome">${nome}</span></button>`;
     };
+    // v35: o PoupaBot entra no menu como atalho do assistente flutuante
+    // (não é página: abre o mesmo painel do botão flutuante).
+    const itemBot = `<button class="nav-item nav-item-bot" type="button" id="nav-poupabot" data-nome="PoupaBot" aria-label="PoupaBot">
+         <span class="ic">${icone("granabot", 20)}</span><span class="nav-nome">PoupaBot</span></button>`;
     $("#nav-lateral").innerHTML = GRUPOS_NAV.map(([rotulo, ids]) =>
-      `${rotulo ? `<div class="nav-grupo-rotulo" aria-hidden="true">${rotulo}</div>` : ""}${ids.map(itemNav).join("")}`).join("");
+      `${rotulo ? `<div class="nav-grupo-rotulo" aria-hidden="true">${rotulo}</div>` : ""}${ids.map(itemNav).join("")}${rotulo === "Análises" ? itemBot : ""}`).join("");
+    const navBot = $("#nav-poupabot");
+    if (navBot) navBot.addEventListener("click", () => abrirBot());
     const barra = $("#nav-inferior");
     if (barra) {
       barra.innerHTML = ROTAS_BARRA.map((id) => {
@@ -1150,7 +1159,7 @@
   let focoNoMenu = false;
   let expandidoPorToque = false;
   let menuFixado = false;
-  try { menuFixado = localStorage.getItem("granario_menu_fixo_v1") === "1"; } catch (e) { /* ok */ }
+  try { menuFixado = localStorage.getItem("granario_menu_fixo_v1") !== "0"; /* v35: nasce expandido */ } catch (e) { /* ok */ }
   let timerExpansaoMenu = null;
   let timerRecolhimentoMenu = null;
   let ignorarCliqueMenuAte = 0;
@@ -1330,7 +1339,7 @@
       <div class="sheet-pega" aria-hidden="true"></div>
       ${itens}${instalar}${sair}
       <button class="sheet-item sheet-cancelar" id="sheet-fechar" type="button">${icone("x", 21)}<span>Cancelar</span></button>
-      <div class="sheet-rodape"><span>Poupaí v2.1</span><span>Feito por Lucas Carvalho</span></div>
+      <div class="sheet-rodape"><span>Poupaí v3.5</span><span>Feito por Lucas Carvalho</span></div>
     </div></div>`;
     const fundo = $(".sheet-fundo", caixa);
     if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharMais(); });
@@ -1653,7 +1662,7 @@
     if (v === null) return "";
     const dif = C.round2(atual - anterior);
     const bom = (v >= 0) === bomSePositivo;
-    const seta = v > 0 ? "↑" : v < 0 ? "↓" : "→";
+    const seta = icone(v > 0 ? "setaCima" : v < 0 ? "setaBaixo" : "setaDir", 12);
     return `<span class="${bom ? "positivo" : "negativo"}"><b>${seta} ${v > 0 ? "+" : ""}${fmtPct(v)}</b></span>` +
       ` · ${dif >= 0 ? "+" : "−"} ${fmt(Math.abs(dif))} vs. período anterior`;
   }
@@ -1997,7 +2006,7 @@
         <div class="insight"><span class="insight-ic">${icone(i.ic, 18)}</span>
           <span class="tag-nivel ${i.nivel}">${i.nivel === "info" ? "Informativo" : i.nivel === "atencao" ? "Atenção" : "Prioridade"}</span>
           <p>${i.html}</p>
-          ${i.pagina ? `<button class="btn-link" type="button" data-insight-nav="${i.pagina}">${i.acao || "Ver"} →</button>` : ""}
+          ${i.pagina ? `<button class="btn-link" type="button" data-insight-nav="${i.pagina}">${i.acao || "Ver"} ${icone("setaDir", 14)}</button>` : ""}
         </div>`).join("")}</div>`
       : '<div class="vazio">Sem alertas nem destaques neste período. Quando houver algo que mereça atenção, aparece aqui.</div>'}
     </section>`;
@@ -2016,7 +2025,7 @@
       const limiteTotal = C.round2(cartoesResumo.reduce((a, x) => a + Number(x.cartao.limite_total), 0));
       return `<section class="painel">
       <div class="painel-cab"><h3 class="painel-tit">${icone("cartoes", 18)} Cartões de crédito</h3>
-        <button class="btn-link" type="button" data-nav="cartoes">Ver cartões →</button></div>
+        <button class="btn-link" type="button" data-nav="cartoes">Ver cartões ${icone("setaDir", 14)}</button></div>
       <div class="extrato extrato-compacto extrato-3">
         <div class="extrato-item"><div class="rotulo">Faturas estimadas do mês</div><div class="valor">${fmt(faturaTotal)}</div>
           <div class="extra">parcelas que caem neste mês</div></div>
@@ -2068,7 +2077,7 @@
     const modMetas = () => `
     <section class="painel">
       <div class="painel-cab"><h3 class="painel-tit">${icone("metas", 18)} Metas financeiras</h3>
-        ${metasProg.length ? '<button class="btn-link" type="button" data-nav="metas">Ver todas →</button>' : ""}</div>
+        ${metasProg.length ? '<button class="btn-link" type="button" data-nav="metas">Ver todas ' + icone("setaDir", 14) + '</button>' : ""}</div>
       ${metasProg.length ? `<div class="dash-carrossel">${metasProg.map((p) => `
         <div class="meta-item">
           <div class="meta-linha">
@@ -2083,7 +2092,7 @@
     const modMovs = () => `
     <section class="painel">
       <div class="painel-cab"><h3 class="painel-tit">${icone("relogio", 18)} Últimas movimentações <span class="sub">(em ${esc(per.rotulo)})</span></h3>
-        <button class="btn-link" type="button" data-nav="relatorios">Listagem completa →</button></div>
+        <button class="btn-link" type="button" data-nav="relatorios">Listagem completa ${icone("setaDir", 14)}</button></div>
       <div class="mov-ferramentas">
         <div class="campo campo-busca"><label for="dash-mov-busca">Buscar</label>
           <input type="search" id="dash-mov-busca" placeholder="Buscar por descrição ou categoria" value="${esc(dashMovBusca)}"></div>
@@ -2162,7 +2171,7 @@
     ${urgentes.length ? `<button class="alerta-venc" id="dash-alerta" type="button">
       <span class="alerta-venc-ic">${icone("despesas", 19)}</span>
       <span class="alerta-venc-txt"><b>Atenção aos vencimentos:</b> ${esc(textoAlerta)} — total pendente de <b>${fmt(totalUrgentes)}</b>.</span>
-      <span class="alerta-venc-ir">Ver despesas →</span>
+      <span class="alerta-venc-ir">Ver despesas ${icone("setaDir", 14)}</span>
     </button>` : ""}
 
     ${bannerFaturaHTML()}
@@ -2173,7 +2182,7 @@
         <div class="valor" data-kpi="saldo">${fmt(saldo)}</div>
         <div class="fin-comp">${varSaldo === null
           ? "sem base de comparação no mês anterior"
-          : `<span class="${varSaldo >= 0 ? "positivo" : "negativo"}"><b>${varSaldo > 0 ? "↑" : varSaldo < 0 ? "↓" : "→"} ${varSaldo > 0 ? "+" : ""}${fmtPct(varSaldo)}</b></span> vs. fim do mês anterior`}</div>
+          : `<span class="${varSaldo >= 0 ? "positivo" : "negativo"}"><b>${icone(varSaldo > 0 ? "setaCima" : varSaldo < 0 ? "setaBaixo" : "setaDir", 12)} ${varSaldo > 0 ? "+" : ""}${fmtPct(varSaldo)}</b></span> vs. fim do mês anterior`}</div>
       </div>
       <div class="fin-ind" data-kpi="receitas"><div class="rotulo">Receitas do período</div>
         <div class="valor positivo">${fmt(rec)}</div>
@@ -2665,7 +2674,7 @@
       <div style="display:flex;gap:.5rem;flex-wrap:wrap">
         ${d.categorias.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map((c) =>
           `<span class="tag tag-tipo tag-grande">${esc(c.nome)} (${c.tipo})
-             <button data-excluir-cat="${c.id}" title="Excluir categoria" aria-label="Excluir categoria ${esc(c.nome)}" style="background:none;border:none;color:var(--perigo);font-weight:800;margin-left:.3rem;cursor:pointer">×</button></span>`).join("")}
+             <button data-excluir-cat="${c.id}" title="Excluir categoria" aria-label="Excluir categoria ${esc(c.nome)}" style="background:none;border:none;color:var(--perigo);font-weight:800;margin-left:.3rem;cursor:pointer;display:inline-flex;vertical-align:middle">${icone("x", 14)}</button></span>`).join("")}
       </div>
     </section>`;
 
