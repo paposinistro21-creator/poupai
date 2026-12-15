@@ -27,6 +27,28 @@
   const fmt = (v) => privacidadeValores
     ? MASCARA_VALOR
     : Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  // ---------------- Máscara monetária (v27) ----------------
+  // Digitar só números formata sozinho: 1 -> 0,01; 123456 -> 1.234,56.
+  // O valor gravado continua exato em centavos (parse por dígitos).
+  const fmtCentavos = (cent) => {
+    const neg = cent < 0; cent = Math.abs(Math.round(cent));
+    const int = String(Math.floor(cent / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return (neg ? "-" : "") + int + "," + String(cent % 100).padStart(2, "0");
+  };
+  const valorCampo = (v) => (v === "" || v == null || !Number.isFinite(Number(v))) ? "" : fmtCentavos(Math.round(Number(v) * 100));
+  const parseValor = (txt) => {
+    const t = String(txt ?? "").trim();
+    if (!t) return 0;
+    if (t.includes(",")) { const d = t.replace(/\D/g, ""); return d ? parseInt(d, 10) / 100 : 0; }
+    const n = Number(t); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  };
+  document.addEventListener("input", (ev) => {
+    const inp = ev.target;
+    if (!inp.matches || !inp.matches("input[data-mascara-valor]")) return;
+    const digitos = inp.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 15);
+    inp.value = digitos ? fmtCentavos(parseInt(digitos, 10)) : "";
+  });
   const fmtData = (iso) => { if (!iso) return "—"; const [a, m, d] = iso.split("-"); return `${d}/${m}/${a}`; };
   const hojeISO = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD local
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
@@ -476,7 +498,7 @@
       <form id="form-mov">
         <div class="form-grade" style="margin-top:1rem">
           <div class="campo"><label>Descrição *</label><input name="descricao" required placeholder="Ex.: Salário, aluguel..."></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias(tipo)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
           ${tipo === "despesa" ? `<div class="campo"><label>Vencimento</label><input name="vencimento" type="date"></div>
@@ -603,7 +625,7 @@
     const inpVenc = form.querySelector('input[name="vencimento"]');
     const inpDesc = form.querySelector('input[name="descricao"]');
     if (dados.valor !== null && inpValor) {
-      inpValor.value = dados.valor.toFixed(2);
+      inpValor.value = valorCampo(dados.valor);
       aplicados.push(`valor ${fmt(dados.valor)}`);
     }
     if (dados.vencimento && inpVenc) {
@@ -1116,7 +1138,7 @@
       relatorios: renderRelatorios, config: renderConfig,
     }[pagina];
     render();
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 }); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; const cont = $(".conteudo"); if (cont) cont.scrollTop = 0;
     // Transição de página discreta (160ms, só opacidade/deslize mínimo);
     // quem pediu menos movimento no sistema não recebe animação.
     const pagEl = $("#pagina");
@@ -2183,7 +2205,7 @@
       <form id="form-receita">
         <div class="form-grade">
           <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Salário mensal"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required value="${valorCampo(ed?.valor)}"></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("receita", ed?.categoria_id)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
           <div class="campo"><label>Periodicidade (se recorrente)</label>
@@ -2311,7 +2333,7 @@
       <form id="form-despesa">
         <div class="form-grade">
           <div class="campo"><label>Descrição *</label><input name="descricao" required value="${esc(ed?.descricao || "")}" placeholder="Ex.: Aluguel"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ""}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required value="${valorCampo(ed?.valor)}"></div>
           <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa", ed?.categoria_id)}</select></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
           <div class="campo"><label>Vencimento</label><input name="vencimento" type="date" value="${ed?.vencimento || ""}"></div>
@@ -2492,7 +2514,7 @@
       <form id="form-extra">
         <div class="form-grade">
           <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}" placeholder="Ex.: Bico de garçom (opcional)"></div>
-          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor ?? ultimoValor}"></div>
+          <div class="campo"><label>Valor (R$) *</label><input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required value="${valorCampo(ed?.valor ?? ultimoValor)}"></div>
           <div class="campo"><label>Data *</label><input name="data" type="date" required value="${ed?.data || hojeISO()}"></div>
         </div>
         <div class="form-acoes">
@@ -2579,7 +2601,7 @@
         <div class="form-grade">
           <div class="campo"><label>Nome do cartão *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Nubank principal"></div>
           <div class="campo"><label>Bandeira</label><input name="bandeira" value="${esc(ed?.bandeira || "")}" placeholder="Ex.: Mastercard"></div>
-          <div class="campo"><label>Limite total (R$) *</label><input name="limite_total" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.limite_total ?? ""}"></div>
+          <div class="campo"><label>Limite total (R$) *</label><input name="limite_total" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required value="${valorCampo(ed?.limite_total)}"></div>
           <div class="campo"><label>Dia do fechamento (1–28) *</label><input name="dia_fechamento" type="number" min="1" max="28" required value="${ed?.dia_fechamento ?? ""}"></div>
           <div class="campo"><label>Dia do vencimento (1–28) *</label><input name="dia_vencimento" type="number" min="1" max="28" required value="${ed?.dia_vencimento ?? ""}"></div>
         </div>
@@ -2616,7 +2638,7 @@
         <form class="form-compra" data-cartao="${cartao.id}">
           <div class="form-grade">
             <div class="campo"><label>Descrição da compra *</label><input name="descricao" required placeholder="Ex.: Notebook"></div>
-            <div class="campo"><label>Valor total (R$) *</label><input name="valor_total" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
+            <div class="campo"><label>Valor total (R$) *</label><input name="valor_total" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required></div>
             <div class="campo"><label>Data da compra *</label><input name="data_compra" type="date" required value="${hojeISO()}"></div>
             <div class="campo"><label>Parcelas</label><input name="parcelas_total" type="number" min="1" value="1" required></div>
             <div class="campo"><label>Categoria</label><select name="categoria_id"><option value="">Sem categoria</option>${opcoesCategorias("despesa")}</select></div>
@@ -3698,7 +3720,7 @@
             <td><input type="date" class="imp-data" value="${it.data}" aria-label="Data da compra"></td>
             <td><input type="text" class="imp-desc" value="${esc(it.descricao)}" aria-label="Descrição">${it.duplicada ? '<span class="tag-duplicada">possível duplicada</span>' : ""}</td>
             <td><select class="imp-cat" aria-label="Categoria"><option value="">Sem categoria</option>${opcoesCategorias("despesa", it.categoria_id || "")}</select></td>
-            <td class="num"><input type="number" class="imp-valor" step="0.01" min="0.01" inputmode="decimal" value="${it.valor}" aria-label="Valor"></td>
+            <td class="num"><input type="number" class="imp-valor" step="0.01" min="0.01" inputmode="decimal" value="${valorCampo(it.valor)}" aria-label="Valor"></td>
           </tr>`).join("")}</tbody>
       </table></div>
       <div class="imp-rodape">
@@ -3716,7 +3738,7 @@
       it.incluir = $(".imp-inc", tr).checked;
       it.data = $(".imp-data", tr).value;
       it.descricao = $(".imp-desc", tr).value;
-      it.valor = Number($(".imp-valor", tr).value) || 0;
+      it.valor = parseValor($(".imp-valor", tr).value);
       it.categoria_id = $(".imp-cat", tr).value || null;
       tr.classList.toggle("imp-fora", !it.incluir);
       atualizarTotalImp();
@@ -3813,7 +3835,7 @@
       <form id="form-meta">
         <div class="form-grade">
           <div class="campo"><label>Nome da meta *</label><input name="nome" required value="${esc(ed?.nome || "")}" placeholder="Ex.: Viagem ao Rio"></div>
-          <div class="campo"><label>Valor objetivo (R$) *</label><input name="valor_objetivo" type="number" step="0.01" min="0.01" inputmode="decimal" required value="${ed?.valor_objetivo ?? ""}"></div>
+          <div class="campo"><label>Valor objetivo (R$) *</label><input name="valor_objetivo" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required value="${valorCampo(ed?.valor_objetivo)}"></div>
           <div class="campo"><label>Data objetivo</label><input name="data_objetivo" type="date" value="${ed?.data_objetivo || ""}"></div>
           <div class="campo"><label>Descrição</label><input name="descricao" value="${esc(ed?.descricao || "")}"></div>
         </div>
@@ -3845,7 +3867,7 @@
 
         <form class="form-deposito" data-meta="${m.id}">
           <div class="form-grade">
-            <div class="campo"><label>Valor do depósito (R$) *</label><input name="valor" type="number" step="0.01" min="0.01" inputmode="decimal" required></div>
+            <div class="campo"><label>Valor do depósito (R$) *</label><input name="valor" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor required></div>
             <div class="campo"><label>Data *</label><input name="data" type="date" required value="${hojeISO()}"></div>
             <div class="campo"><label>Observação</label><input name="observacao" placeholder="Ex.: salário do mês"></div>
           </div>
