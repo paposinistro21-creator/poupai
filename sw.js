@@ -10,12 +10,12 @@
 // ============================================================================
 "use strict";
 
-var CACHE = "poupai-shell-v34";
+var CACHE = "poupai-shell-v35";
 var SHELL = [
   "./",
   "./index.html",
   "./styles.css",
-  "./xp-v34.css",
+  "./poupai-xp.css",
   "./config.js",
   "./manifest.webmanifest",
   "./js/calc.js",
@@ -23,6 +23,7 @@ var SHELL = [
   "./js/bot.js",
   "./js/app.js",
   "./assets/logo-icon.png",
+  "./assets/logo-maskable.png",
   "./assets/poupabot-avatar.png",
   "./assets/favicon-16.png",
   "./assets/favicon-32.png",

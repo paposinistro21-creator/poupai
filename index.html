@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon-180.png">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,11 +22,11 @@
   // Sem fonte externa: a tipografia usa a pilha de sistema (PWA offline).
   try {
     var t = localStorage.getItem("granario_tema_v2");
-    document.documentElement.dataset.tema = (t === "escuro") ? "escuro" : "claro";
-  } catch (e) { document.documentElement.dataset.tema = "claro"; }
+    document.documentElement.dataset.tema = (t === "claro") ? "claro" : "escuro"; // v35: escuro é o padrão
+  } catch (e) { document.documentElement.dataset.tema = "escuro"; }
 </script>
-<link rel="stylesheet" href="styles.css?v=34">
-<link rel="stylesheet" href="xp-v34.css?v=34">
+<link rel="stylesheet" href="styles.css?v=35">
+<link rel="stylesheet" href="poupai-xp.css?v=35">
 </head>
 <body>
 
@@ -49,7 +49,7 @@
       <button class="btn-instalar-app" id="btn-instalar-app" type="button" hidden data-nome="Instalar o Poupaí" aria-label="Instalar o Poupaí"></button>
       <button class="btn-tema" id="btn-tema" type="button" data-nome="Tema claro" aria-label="Tema claro"></button>
       <button class="btn-sair" id="btn-sair" hidden data-nome="Sair da conta" aria-label="Sair da conta">Sair da conta</button>
-      <div class="versao">Poupaí v3.4</div>
+      <div class="versao">Poupaí v3.5</div>
       <div class="assinatura">Feito por Lucas Carvalho</div>
     </div>
   </aside>
@@ -103,9 +103,9 @@
 <!-- Ordem importa: config -> libs -> cálculos -> dados -> bot -> app -->
 <script src="config.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
-<script src="js/calc.js?v=34" defer></script>
-<script src="js/store.js?v=34" defer></script>
-<script src="js/bot.js?v=34" defer></script>
-<script src="js/app.js?v=34" defer></script>
+<script src="js/calc.js?v=35" defer></script>
+<script src="js/store.js?v=35" defer></script>
+<script src="js/bot.js?v=35" defer></script>
+<script src="js/app.js?v=35" defer></script>
 </body>
 </html>
