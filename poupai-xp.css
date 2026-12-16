@@ -706,3 +706,84 @@ tbody tr:hover{background:var(--superficie-hover)}
 .chat-campo{border-radius:var(--xp-r-m);border:1px solid var(--borda-forte)}
 .chat-campo:focus-within{border-color:var(--xp-amarelo);box-shadow:0 0 0 3px rgba(255,200,0,.18)}
 .chat-campo textarea,.chat-campo textarea:hover,.chat-campo textarea:focus{border:0!important;box-shadow:none!important;background:transparent!important;min-height:0}
+
+/* ---------- 16. PoupaBot: aba Investir (v37) ---------- */
+.bot-abas{display:flex;gap:4px;padding:8px 12px 0;background:var(--superficie)}
+.bot-aba{flex:1;padding:8px 0;border:1px solid var(--borda);border-bottom:none;border-radius:8px 8px 0 0;
+  background:var(--superficie-2);color:var(--suave);font:inherit;font-weight:600;cursor:pointer}
+.bot-aba.ativa{background:var(--xp-amarelo);color:#0A0A0A;border-color:var(--xp-amarelo)}
+.bot-investir{flex:1;overflow-y:auto;padding:14px;background:var(--fundo);color:var(--texto);font-size:14px}
+.bot-investir[hidden]{display:none}
+.inv-intro{margin:0 0 12px;color:var(--suave)}
+.inv-seus-numeros{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.inv-seus-numeros>div,.inv-resumo>div{background:var(--superficie);border:1px solid var(--borda);
+  border-radius:var(--xp-r-m);padding:10px}
+.inv-seus-numeros span,.inv-resumo span{display:block;font-size:12px;color:var(--suave)}
+.inv-seus-numeros b,.inv-resumo b{font-size:16px}
+.bot-investir .positivo{color:var(--positivo)}
+.bot-investir .negativo{color:var(--negativo)}
+.inv-dica{background:var(--acento-fundo);border-radius:var(--xp-r-m);padding:10px;margin:0 0 6px}
+.inv-titulo{margin:18px 0 8px;font-size:15px}
+.inv-grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.inv-grade .campo label{display:block;font-size:12px;color:var(--suave);margin-bottom:4px}
+.inv-grade input,.inv-grade select{width:100%;box-sizing:border-box;padding:9px;border:1px solid var(--borda);
+  border-radius:var(--xp-r-s);background:var(--input-fundo);color:var(--texto);font:inherit}
+.inv-presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-size:12px;color:var(--suave)}
+.inv-nota{font-size:12px;color:var(--auxiliar);margin:8px 0 0}
+.inv-resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.inv-tabela{width:100%;border-collapse:collapse;margin-top:10px;background:var(--superficie);
+  border:1px solid var(--borda);border-radius:var(--xp-r-m);overflow:hidden}
+.inv-tabela th,.inv-tabela td{padding:7px 10px;text-align:right;font-size:13px}
+.inv-tabela th:first-child,.inv-tabela td:first-child{text-align:left}
+.inv-tabela thead th{background:var(--superficie-2);color:var(--suave);font-weight:600}
+.inv-tabela tbody tr+tr td{border-top:1px solid var(--borda)}
+.inv-card{background:var(--superficie);border:1px solid var(--borda);border-radius:var(--xp-r-m);
+  padding:10px 12px;margin-bottom:8px}
+.inv-card summary{font-weight:600;cursor:pointer}
+.inv-card p{margin:8px 0 2px;color:var(--suave)}
+.inv-pergunta p{margin:10px 0 6px;font-weight:600}
+.inv-opcoes{display:flex;flex-wrap:wrap;gap:6px}
+.bot-investir .chip.selecionado{background:var(--xp-amarelo);color:#0A0A0A;border-color:var(--xp-amarelo)}
+.inv-perfil-resultado{background:var(--acento-fundo);border-radius:var(--xp-r-m);padding:12px;margin-top:12px}
+.inv-perfil-resultado p{margin:6px 0 0;color:var(--suave)}
+.inv-passos{margin:0;padding-left:20px;color:var(--suave)}
+.inv-passos li{margin-bottom:6px}
+
+/* ---------- 17. Assistente de Compras (v38) ---------- */
+.compra-rapidos{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.compra-form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.compra-form .campo label{display:block;font-size:12px;color:var(--suave);margin-bottom:4px}
+.compra-form input,.compra-form select{padding:9px;border:1px solid var(--borda);border-radius:var(--xp-r-s);
+  background:var(--input-fundo);color:var(--texto);font:inherit}
+.compra-campo-nome{flex:1;min-width:200px}
+.compra-campo-nome input{width:100%;box-sizing:border-box}
+.compra-vazia{color:var(--suave);margin:0}
+.compra-subtotal{float:right;color:var(--suave);font-size:14px}
+.compra-lista{list-style:none;margin:0;padding:0}
+.compra-item{padding:12px 0;border-top:1px solid var(--borda)}
+.compra-item:first-child{border-top:none}
+.compra-item.feito .compra-nome{text-decoration:line-through;color:var(--suave)}
+.compra-check{display:flex;align-items:center;gap:10px;cursor:pointer}
+.compra-check input{width:20px;height:20px;accent-color:var(--xp-amarelo)}
+.compra-nome{font-weight:600;font-size:16px}
+.compra-qtd{color:var(--suave)}
+.compra-valor{display:flex;align-items:baseline;gap:10px;margin:6px 0 0 30px}
+.compra-valor b{font-size:17px}
+.compra-valor span{color:var(--suave);font-size:13px}
+.compra-precos{display:flex;flex-direction:column;gap:2px;margin:6px 0 0 30px;font-size:13px;color:var(--suave)}
+.compra-precos .mais-barato{color:var(--positivo);font-weight:600}
+.compra-hist{margin:6px 0 0 30px;font-size:13px;color:var(--auxiliar)}
+.compra-acoes{display:flex;gap:8px;margin:10px 0 0 30px}
+.btn-mini{padding:6px 12px;font-size:13px}
+.compra-form-preco{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0 30px}
+.compra-form-preco[hidden]{display:none}
+.compra-form-preco input{padding:8px;border:1px solid var(--borda);border-radius:var(--xp-r-s);
+  background:var(--input-fundo);color:var(--texto);font:inherit}
+.compra-totais>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0}
+.compra-totais span{color:var(--suave)}
+.compra-finalizar{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.compra-busca{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0 30px;
+  background:var(--acento-fundo);border-radius:var(--xp-r-m);padding:10px 12px;font-size:13px}
+.compra-busca[hidden]{display:none}
+.compra-busca a.chip{text-decoration:none}
+.compra-busca-dica{flex-basis:100%;color:var(--suave)}

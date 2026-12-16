@@ -151,6 +151,7 @@
     ajustes: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/>',
     compartilhar: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
     camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    carrinho: '<circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/><path d="M2.5 3h2l2.6 12.5a1.5 1.5 0 0 0 1.5 1.2h8.9a1.5 1.5 0 0 0 1.5-1.2L21 7H6"/>',
     digital: '<path d="M12 10a2.5 2.5 0 0 1 2.5 2.5c0 2-.2 3.8-.8 5.5"/><path d="M12 10a2.5 2.5 0 0 0-2.5 2.5c0 2.8-.4 5-1.4 7"/><path d="M6.3 9.2A8.5 8.5 0 0 1 12 6.5a8.5 8.5 0 0 1 5.7 2.7c1 1.3 1.5 3 1.6 5.3"/><path d="M3.9 6.6A12 12 0 0 1 12 3a12 12 0 0 1 8.1 3.6"/>',
   };
   const icone = (nome, tam = 20) =>
@@ -1091,6 +1092,7 @@
     ["extras", "maleta", "Extras"],
     ["cartoes", "cartoes", "Cartões"], ["metas", "metas", "Metas"],
     ["relatorios", "relatorios", "Relatórios"],
+    ["compras", "carrinho", "Compras"],
     ["config", "config", "Configurações"],
   ];
   let paginaAtual = "dashboard";
@@ -1101,7 +1103,7 @@
   // O PoupaBot também não é mais página: virou assistente flutuante,
   // presente em todas as telas (ver montarBotFlutuante).
   const ROTAS_BARRA = ["dashboard", "despesas", "receitas"];
-  const ROTAS_MAIS = ["cartoes", "metas", "extras", "relatorios", "config"];
+  const ROTAS_MAIS = ["cartoes", "metas", "extras", "compras", "relatorios", "config"];
   const infoPagina = (id) => PAGINAS.find((p) => p[0] === id);
 
   // Categorias da navegação lateral (redesign premium v24): as mesmas
@@ -1111,7 +1113,7 @@
   const GRUPOS_NAV = [
     ["Visão geral", ["dashboard"]],
     ["Financeiro", ["receitas", "despesas", "cartoes", "extras"]],
-    ["Planejamento", ["metas"]],
+    ["Planejamento", ["metas", "compras"]],
     ["Análises", ["relatorios"]], // + atalho PoupaBot (v35)
     ["Administração", ["config"]],
   ];
@@ -1335,7 +1337,7 @@
     const render = {
       inicio: renderInicio, dashboard: renderDashboard, receitas: renderReceitas,
       despesas: renderDespesas, extras: renderExtras, cartoes: renderCartoes, metas: renderMetas,
-      relatorios: renderRelatorios, config: renderConfig,
+      relatorios: renderRelatorios, compras: renderCompras, config: renderConfig,
     }[pagina];
     render();
     window.scrollTo({ top: 0 }); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; const cont = $(".conteudo"); if (cont) cont.scrollTop = 0;
@@ -2105,7 +2107,6 @@
         <button class="acao-circular" id="dash-nova-despesa" type="button"><span class="ac-ic">${icone("despesas", 22)}</span><span>Despesa</span></button>
         <button class="acao-circular" id="dash-nova-receita" type="button"><span class="ac-ic">${icone("receitas", 22)}</span><span>Receita</span></button>
         <button class="acao-circular" id="dash-importar" type="button"><span class="ac-ic">${icone("upload", 22)}</span><span>Importar</span></button>
-        <button class="acao-circular" id="dash-bot" type="button"><span class="ac-ic">${icone("granabot", 22)}</span><span>PoupaBot</span></button>
         <button class="acao-circular" id="dash-relatorios" type="button"><span class="ac-ic">${icone("relatorios", 22)}</span><span>Relatórios</span></button>
         <button class="acao-circular btn-compartilhar" id="dash-compartilhar" type="button"><span class="ac-ic">${icone("compartilhar", 22)}</span><span>Compartilhar</span></button>
         <button class="acao-circular" id="dash-personalizar" type="button"><span class="ac-ic">${icone("ajustes", 22)}</span><span>Personalizar</span></button>
@@ -2175,8 +2176,6 @@
     $("#dash-personalizar").addEventListener("click", abrirPersonalizarDash);
     const btnImportarDash = $("#dash-importar");
     if (btnImportarDash) btnImportarDash.addEventListener("click", abrirImportarExtrato);
-    const btnBotDash = $("#dash-bot");
-    if (btnBotDash) btnBotDash.addEventListener("click", abrirBot);
     const btnRelDash = $("#dash-relatorios");
     if (btnRelDash) btnRelDash.addEventListener("click", () => navegar("relatorios"));
     const btnCompDash = $("#dash-compartilhar");
@@ -2699,6 +2698,244 @@
   // outras páginas. É o dinheiro que o usuário junta à parte, dia a dia,
   // para depois passar para uma conta separada.
   let extraEditando = null;
+
+  // ---------------- Assistente de Compras ----------------
+  // Lista de compras com estimativa de referência (editável, sempre
+  // rotulada como estimativa) e preços reais registrados pelo usuário
+  // por mercado, com comparação e preço por kg/L. Sem API pública de
+  // preços de supermercado, o preço real é o que o usuário anota —
+  // nada é apresentado como preço de mercado sem ele ter registrado.
+  // A lista fica neste aparelho (localStorage).
+  const COMPRAS_CHAVE = "poupai_compras_v1";
+  // Referências aproximadas (média nacional) só para estimar a lista.
+  const COMPRAS_REF = [
+    ["arroz", 5, "kg", 24.90], ["feijao", 1, "kg", 8.49], ["acucar", 1, "kg", 4.79],
+    ["cafe", 500, "g", 17.90], ["leite", 1, "L", 5.49], ["oleo", 900, "ml", 7.99],
+    ["farinha de trigo", 1, "kg", 5.99], ["macarrao", 500, "g", 4.49],
+    ["ovos", 30, "un", 21.90], ["frango", 1, "kg", 16.90], ["carne moida", 1, "kg", 34.90],
+    ["banana", 1, "kg", 6.99], ["maca", 1, "kg", 12.90], ["tomate", 1, "kg", 9.99],
+    ["cebola", 1, "kg", 7.99], ["batata", 1, "kg", 6.49], ["pao frances", 1, "kg", 16.99],
+    ["queijo", 1, "kg", 44.90], ["presunto", 1, "kg", 32.90], ["manteiga", 200, "g", 11.90],
+    ["detergente", 500, "ml", 2.79], ["sabao em po", 1, "kg", 14.90],
+    ["papel higienico", 12, "un", 19.90], ["shampoo", 350, "ml", 16.90],
+    ["creme dental", 90, "g", 6.49], ["sabonete", 1, "un", 3.49],
+  ];
+  const COMPRAS_RAPIDOS = ["Arroz", "Feijão", "Leite", "Ovos", "Frango", "Café", "Açúcar",
+    "Óleo", "Banana", "Tomate", "Pão francês", "Queijo", "Detergente", "Papel higiênico"];
+  const normNome = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const paraBase = (qtd, unidade) =>
+    unidade === "g" || unidade === "ml" ? qtd / 1000 : qtd; // kg, L ou un
+  const rotuloBase = (unidade) =>
+    unidade === "kg" || unidade === "g" ? "kg" : unidade === "L" || unidade === "ml" ? "L" : "un";
+
+  function lerCompras() {
+    try {
+      const bruto = JSON.parse(localStorage.getItem(COMPRAS_CHAVE) || "null");
+      if (bruto && Array.isArray(bruto.itens)) return bruto;
+    } catch (e) { /* lista nova */ }
+    return { itens: [], historico: {} };
+  }
+  function salvarCompras(dados) {
+    try { localStorage.setItem(COMPRAS_CHAVE, JSON.stringify(dados)); } catch (e) { /* sem espaço */ }
+  }
+  function estimativaItem(item) {
+    const nome = normNome(item.nome);
+    const ref = COMPRAS_REF.find(([chave]) => nome.includes(chave));
+    if (!ref) return null;
+    const [, qtdRef, unRef, precoRef] = ref;
+    if (rotuloBase(unRef) !== rotuloBase(item.unidade)) return null;
+    const porBase = precoRef / paraBase(qtdRef, unRef);
+    return { total: porBase * paraBase(item.qtd, item.unidade), porBase };
+  }
+  function melhorPreco(item) {
+    if (!item.precos || !item.precos.length) return null;
+    return item.precos.slice().sort((a, b) => a.preco - b.preco)[0];
+  }
+
+  function renderCompras() {
+    const dados = lerCompras();
+    const itens = dados.itens;
+    const totalEstimado = itens.reduce((acc, i) => {
+      const m = melhorPreco(i); const e = estimativaItem(i);
+      return acc + (m ? m.preco : e ? e.total : 0);
+    }, 0);
+    const comPrecoReal = itens.filter((i) => melhorPreco(i));
+    const totalReal = comPrecoReal.reduce((acc, i) => acc + melhorPreco(i).preco, 0);
+    const feitos = itens.filter((i) => i.feito);
+    const categorias = ["Alimentos", "Limpeza", "Higiene", "Outros"];
+
+    const linhaItem = (item) => {
+      const m = melhorPreco(item);
+      const e = estimativaItem(item);
+      const base = rotuloBase(item.unidade);
+      const porBaseReal = m ? m.preco / paraBase(item.qtd, item.unidade) : null;
+      const hist = dados.historico[normNome(item.nome)];
+      return `<li class="compra-item ${item.feito ? "feito" : ""}" data-item="${item.id}">
+        <label class="compra-check"><input type="checkbox" data-feito="${item.id}" ${item.feito ? "checked" : ""}>
+          <span class="compra-nome">${esc(item.nome)}</span>
+          <span class="compra-qtd">${String(item.qtd).replace(".", ",")} ${item.unidade}</span></label>
+        <div class="compra-valor">
+          ${m
+            ? `<b>${fmt(m.preco)}</b><span>${esc(m.mercado || "preço anotado")} · ${fmt(porBaseReal)}/${base}</span>`
+            : e
+              ? `<b>${fmt(e.total)}</b><span>estimativa · ${fmt(e.porBase)}/${base}</span>`
+              : `<span>sem estimativa — anote o preço</span>`}
+        </div>
+        ${item.precos && item.precos.length > 1 ? `<div class="compra-precos">${item.precos
+          .slice().sort((a, b) => a.preco - b.preco)
+          .map((pr, idx) => `<span class="${idx === 0 ? "mais-barato" : ""}">${esc(pr.mercado || "Mercado")}: ${fmt(pr.preco)} (${fmt(pr.preco / paraBase(item.qtd, item.unidade))}/${base})${idx === 0 ? " · mais barato" : ""}</span>`).join("")}</div>` : ""}
+        ${hist && !m ? `<div class="compra-hist">Última vez: ${fmt(hist.preco)}${hist.mercado ? " no " + esc(hist.mercado) : ""} em ${fmtData(hist.data)}</div>` : ""}
+        <div class="compra-acoes">
+          <button class="btn btn-verde btn-mini" type="button" data-buscar="${item.id}">Buscar preços na internet</button>
+          <button class="btn btn-painel btn-mini" type="button" data-preco="${item.id}">+ preço de mercado</button>
+          <button class="btn btn-painel btn-mini" type="button" data-remover="${item.id}">Remover</button>
+        </div>
+        <div class="compra-busca" data-busca="${item.id}" hidden>
+          <span>Preços reais de <b>${esc(item.nome)}</b> agora:</span>
+          ${[["Google Shopping", "https://www.google.com/search?tbm=shop&q="],
+             ["Mercado Livre", "https://lista.mercadolivre.com.br/"],
+             ["Amazon", "https://www.amazon.com.br/s?k="]]
+            .map(([loja, base]) => `<a class="chip" target="_blank" rel="noopener"
+              data-loja="${loja}" data-item-busca="${item.id}"
+              href="${base}${encodeURIComponent(item.nome + " " + item.qtd + item.unidade)}">${loja} ↗</a>`).join("")}
+          <span class="compra-busca-dica">Abre a busca pronta na loja. Viu o preço? Volte e anote — o formulário já abre com a loja preenchida.</span>
+        </div>
+        <form class="compra-form-preco" data-form-preco="${item.id}" hidden>
+          <input name="mercado" placeholder="Mercado (ex.: Assaí)" autocomplete="off">
+          <input name="preco" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor placeholder="Preço total do item" required>
+          <button class="btn btn-verde btn-mini" type="submit">Salvar preço</button>
+        </form>
+      </li>`;
+    };
+
+    $("#pagina").innerHTML = `
+    <h2 class="pagina-titulo">Assistente de Compras</h2>
+    <p class="pagina-sub">Monte a lista: o assistente estima os valores com preços de referência e calcula o preço por kg/L. Use "Buscar preços na internet" para ver os preços reais nas lojas e anote o melhor para comparar. Estimativa é estimativa — o preço que vale é o que você registrar.</p>
+
+    <section class="painel">
+      <div class="compra-rapidos">${COMPRAS_RAPIDOS.map((n) =>
+        `<button class="chip" type="button" data-rapido="${esc(n)}">+ ${esc(n)}</button>`).join("")}</div>
+      <form id="form-compra" class="compra-form">
+        <div class="campo compra-campo-nome"><label>O que você quer comprar?</label>
+          <input name="nome" required autocomplete="off" placeholder="Ex.: arroz, frango, detergente..."></div>
+        <div class="campo"><label>Quantidade</label>
+          <input name="qtd" type="text" inputmode="decimal" autocomplete="off" value="1"></div>
+        <div class="campo"><label>Unidade</label>
+          <select name="unidade"><option>un</option><option>kg</option><option>g</option><option>L</option><option>ml</option><option>pct</option></select></div>
+        <div class="campo"><label>Categoria</label>
+          <select name="categoria">${categorias.map((c) => `<option>${c}</option>`).join("")}</select></div>
+        <button class="btn btn-verde" type="submit">Adicionar à lista</button>
+      </form>
+    </section>
+
+    ${itens.length ? categorias.map((cat) => {
+      const doGrupo = itens.filter((i) => i.categoria === cat);
+      if (!doGrupo.length) return "";
+      const sub = doGrupo.reduce((acc, i) => {
+        const m = melhorPreco(i); const e = estimativaItem(i);
+        return acc + (m ? m.preco : e ? e.total : 0);
+      }, 0);
+      return `<section class="painel"><h3>${cat} <span class="compra-subtotal">${fmt(sub)}</span></h3>
+        <ul class="compra-lista">${doGrupo.map(linhaItem).join("")}</ul></section>`;
+    }).join("") : `<section class="painel"><p class="compra-vazia">Sua lista está vazia. Toque num item rápido acima ou escreva o que deseja comprar.</p></section>`}
+
+    ${itens.length ? `<section class="painel compra-totais">
+      <div><span>Total da lista (melhor preço ou estimativa)</span><b>${fmt(totalEstimado)}</b></div>
+      <div><span>Com preço real anotado (${comPrecoReal.length} de ${itens.length} itens)</span><b>${fmt(totalReal)}</b></div>
+      <div class="compra-finalizar">
+        <button class="btn btn-verde" type="button" id="compra-finalizar" ${feitos.length ? "" : "disabled"}>
+          Finalizar compra (${feitos.length} marcado${feitos.length === 1 ? "" : "s"}) e lançar como despesa</button>
+        <button class="btn btn-painel" type="button" id="compra-limpar">Limpar lista</button>
+      </div>
+      <p class="inv-nota">Ao finalizar, os itens marcados viram uma despesa de hoje e os preços reais ficam guardados para comparar na próxima compra. A lista fica salva neste aparelho.</p>
+    </section>` : ""}`;
+
+    const adicionar = (nome, qtd, unidade, categoria) => {
+      dados.itens.push({ id: Date.now() + Math.random(), nome, qtd, unidade, categoria, feito: false, precos: [] });
+      salvarCompras(dados); renderCompras();
+    };
+    $$("[data-rapido]").forEach((b) => b.addEventListener("click", () => {
+      const nome = b.dataset.rapido;
+      const ref = COMPRAS_REF.find(([chave]) => normNome(nome).includes(chave));
+      const cat = ["detergente", "sabao em po", "papel higienico"].some((c) => normNome(nome).includes(c))
+        ? "Limpeza" : "Alimentos";
+      adicionar(nome, ref ? ref[1] : 1, ref ? ref[2] : "un", cat);
+    }));
+    $("#form-compra").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const nome = String(fd.get("nome") || "").trim();
+      if (!nome) return;
+      const qtd = Math.max(0.01, Number(String(fd.get("qtd")).replace(",", ".")) || 1);
+      adicionar(nome, qtd, String(fd.get("unidade")), String(fd.get("categoria")));
+    });
+    $$("[data-feito]").forEach((c) => c.addEventListener("change", () => {
+      const item = dados.itens.find((i) => String(i.id) === c.dataset.feito);
+      if (item) { item.feito = c.checked; salvarCompras(dados); renderCompras(); }
+    }));
+    $$("[data-remover]").forEach((b) => b.addEventListener("click", () => {
+      dados.itens = dados.itens.filter((i) => String(i.id) !== b.dataset.remover);
+      salvarCompras(dados); renderCompras();
+    }));
+    $$("[data-preco]").forEach((b) => b.addEventListener("click", () => {
+      const form = document.querySelector(`[data-form-preco="${b.dataset.preco}"]`);
+      if (form) { form.hidden = !form.hidden; const inp = form.querySelector('input[name="preco"]'); if (inp && !form.hidden) inp.focus(); }
+    }));
+    $$("[data-buscar]").forEach((b) => b.addEventListener("click", () => {
+      const painel = document.querySelector(`[data-busca="${b.dataset.buscar}"]`);
+      if (painel) painel.hidden = !painel.hidden;
+    }));
+    $$("[data-loja]").forEach((a) => a.addEventListener("click", () => {
+      const form = document.querySelector(`[data-form-preco="${a.dataset.itemBusca}"]`);
+      if (form) {
+        form.hidden = false;
+        const campoMercado = form.querySelector('input[name="mercado"]');
+        if (campoMercado && !campoMercado.value) campoMercado.value = a.dataset.loja;
+      }
+    }));
+    $$("[data-form-preco]").forEach((form) => form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const item = dados.itens.find((i) => String(i.id) === form.dataset.formPreco);
+      const fd = new FormData(form);
+      const preco = parseValor(fd.get("preco"));
+      if (!item || !(preco > 0)) return;
+      item.precos = item.precos || [];
+      item.precos.push({ mercado: String(fd.get("mercado") || "").trim(), preco, data: hojeISO() });
+      salvarCompras(dados); renderCompras();
+    }));
+    const btnLimpar = $("#compra-limpar");
+    if (btnLimpar) btnLimpar.addEventListener("click", async () => {
+      if (!(await confirmarAcao("Limpar a lista", "Todos os itens da lista são removidos. Os preços guardados para comparação continuam.", "Limpar lista"))) return;
+      dados.itens = []; salvarCompras(dados); renderCompras();
+    });
+    const btnFinalizar = $("#compra-finalizar");
+    if (btnFinalizar) btnFinalizar.addEventListener("click", async () => {
+      const marcados = dados.itens.filter((i) => i.feito);
+      if (!marcados.length) return;
+      const total = marcados.reduce((acc, i) => {
+        const m = melhorPreco(i); const e = estimativaItem(i);
+        return acc + (m ? m.preco : e ? e.total : 0);
+      }, 0);
+      if (!(total > 0)) { mensagem("Anote o preço de pelo menos um item marcado para finalizar.", "erro"); return; }
+      const liberar = ocuparBotao(btnFinalizar);
+      try {
+        const cat = (S.dados.categorias || []).find((c) => normNome(c.nome).includes("aliment"));
+        await gravarComComprovante("despesas", {
+          descricao: "Mercado — lista de compras", valor: C.round2(total),
+          categoria_id: cat ? cat.id : null, data: hojeISO(), observacoes: "",
+          vencimento: null, tipo: "variavel", paga: true, recorrente: false, periodicidade: "",
+        });
+        marcados.forEach((i) => {
+          const m = melhorPreco(i);
+          if (m) dados.historico[normNome(i.nome)] = { preco: m.preco, mercado: m.mercado, data: hojeISO() };
+        });
+        dados.itens = dados.itens.filter((i) => !i.feito);
+        salvarCompras(dados);
+        mensagem(`Compra finalizada: ${fmt(total)} lançado como despesa.`);
+        renderCompras();
+      } catch (e) { tratarErro(e); } finally { liberar(); }
+    });
+  }
 
   function renderExtras() {
     const d = S.dados;
@@ -5016,7 +5253,12 @@
         <button class="btn-icone" id="bot-min" type="button" title="Minimizar" aria-label="Minimizar conversa">${icone("chevron", 18)}</button>
         <button class="btn-icone" id="bot-fechar" type="button" title="Fechar" aria-label="Fechar conversa">${icone("x", 18)}</button>
       </div>
+      <div class="bot-abas" role="tablist" aria-label="PoupaBot">
+        <button class="bot-aba ativa" id="aba-conversar" type="button" role="tab" aria-selected="true">Conversar</button>
+        <button class="bot-aba" id="aba-investir" type="button" role="tab" aria-selected="false">Investir</button>
+      </div>
       <div class="chat-historico" id="chat-hist"></div>
+      <div class="bot-investir" id="bot-investir" hidden></div>
       <div class="chat-sugestoes" id="chat-sugestoes" hidden>${SUGESTOES.map((s) => `<button class="chip" data-sugestao="${esc(s)}" type="button">${esc(s)}</button>`).join("")}</div>
       <form class="chat-envio" id="chat-form">
         <div class="chat-campo">
@@ -5067,9 +5309,140 @@
       try { await S.limparConversas(); renderHistoricoBot(); }
       catch (e) { tratarErro(e); }
     });
+    $("#aba-conversar").addEventListener("click", () => trocarAbaBot("conversar"));
+    $("#aba-investir").addEventListener("click", () => trocarAbaBot("investir"));
     $("#bot-fab").addEventListener("click", alternarBot);
     $("#bot-min").addEventListener("click", fecharBot);
     $("#bot-fechar").addEventListener("click", fecharBot);
+  }
+
+  // ---------------- PoupaBot: aba Investir (educacional) ----------------
+  // Ensina a investir com os números reais do usuário (saldo e sobra do
+  // mês). Taxas são exemplos editáveis — nada aqui é recomendação de
+  // investimento nem promessa de rendimento.
+  function trocarAbaBot(qual) {
+    const investir = qual === "investir";
+    $("#aba-conversar").classList.toggle("ativa", !investir);
+    $("#aba-investir").classList.toggle("ativa", investir);
+    $("#aba-conversar").setAttribute("aria-selected", String(!investir));
+    $("#aba-investir").setAttribute("aria-selected", String(investir));
+    $("#chat-hist").hidden = investir;
+    $("#chat-form").hidden = investir;
+    const sug = $("#chat-sugestoes"); if (sug) sug.hidden = investir || !sug.children.length;
+    $("#bot-investir").hidden = !investir;
+    if (investir) renderInvestir();
+  }
+
+  const INV_APRENDA = [
+    ["1 · Reserva de emergência (primeiro passo)", "Antes de qualquer investimento, guarde de 3 a 6 meses das suas despesas num lugar seguro e com saque imediato (conta remunerada ou Tesouro Selic). É esse dinheiro que evita dívida quando algo dá errado."],
+    ["2 · Tesouro Selic", "Você empresta dinheiro ao governo e recebe a taxa Selic. Risco baixíssimo, saque em 1 dia útil. Bom para reserva e objetivos de curto prazo."],
+    ["3 · CDB", "Você empresta ao banco e recebe um percentual do CDI (ex.: 100% do CDI). Tem garantia do FGC até R$ 250 mil por instituição. Confira prazo e se tem liquidez diária."],
+    ["4 · LCI e LCA", "Parecidos com o CDB, mas isentos de Imposto de Renda para pessoa física. Em troca, costumam ter prazo mínimo para resgate. Também têm FGC."],
+    ["5 · Fundos imobiliários (FIIs)", "Você compra cotas de imóveis (shoppings, galpões) e recebe aluguéis mensais. O preço da cota sobe e desce — é renda variável, para prazos longos."],
+    ["6 · Ações", "Você vira sócio de empresas. Maior potencial de ganho no longo prazo e maior risco no caminho. Só com dinheiro que não vai precisar por anos."],
+    ["O que evitar", "Promessa de ganho fácil, 'rentabilidade garantida' acima do mercado, pirâmide e dica de desconhecido na internet. Se parece bom demais, é golpe."],
+  ];
+
+  function renderInvestir() {
+    const caixa = $("#bot-investir");
+    const d = S.dados || { receitas: [], despesas: [] };
+    const saldo = C.saldoAtual(d);
+    const mes = C.totaisDoMes(d);
+    const sobra = mes.resultado;
+    const aporteSugerido = sobra > 0 ? Math.floor(sobra / 10) * 10 : 0;
+    caixa.innerHTML = `
+      <p class="inv-intro">Aprenda a investir usando os <b>seus números reais</b>. Conteúdo educacional — não é recomendação de investimento.</p>
+      <div class="inv-seus-numeros">
+        <div><span>Seu saldo atual</span><b>${fmt(saldo)}</b></div>
+        <div><span>Sobra deste mês</span><b class="${sobra >= 0 ? "positivo" : "negativo"}">${fmt(sobra)}</b></div>
+      </div>
+      ${sobra > 0
+        ? `<p class="inv-dica">Você fechou o mês com sobra. Um aporte mensal de até <b>${fmt(aporteSugerido)}</b> cabe no seu orçamento atual — simule abaixo.</p>`
+        : `<p class="inv-dica">Este mês não sobrou. Antes de investir, o passo é fechar o mês no positivo — simule mesmo assim para ver o efeito de aportes pequenos.</p>`}
+
+      <h4 class="inv-titulo">Simulador ano a ano</h4>
+      <div class="inv-grade">
+        <div class="campo"><label>Valor inicial (R$)</label>
+          <input id="inv-inicial" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor value="${saldo > 0 ? valorCampo(saldo) : ""}" placeholder="0,00"></div>
+        <div class="campo"><label>Aporte por mês (R$)</label>
+          <input id="inv-aporte" type="text" inputmode="numeric" autocomplete="off" data-mascara-valor value="${aporteSugerido ? valorCampo(aporteSugerido) : ""}" placeholder="0,00"></div>
+        <div class="campo"><label>Por quantos anos</label>
+          <select id="inv-anos">${[1,2,3,5,10,15,20,30].map((a) => `<option value="${a}"${a === 10 ? " selected" : ""}>${a} ano${a > 1 ? "s" : ""}</option>`).join("")}</select></div>
+        <div class="campo"><label>Rendimento ao ano (%)</label>
+          <input id="inv-taxa" type="text" inputmode="decimal" autocomplete="off" value="10"></div>
+      </div>
+      <div class="inv-presets">
+        <span>Exemplos editáveis:</span>
+        <button class="chip" type="button" data-taxa="6">Poupança ~6%</button>
+        <button class="chip" type="button" data-taxa="10">Tesouro/CDB ~10%</button>
+        <button class="chip" type="button" data-taxa="12">CDB forte ~12%</button>
+      </div>
+      <p class="inv-nota">Taxas de exemplo: mudam com a Selic/CDI e variam por instituição. Confira a taxa atual antes de investir. Rendimento passado não garante rendimento futuro.</p>
+      <div id="inv-resultado"></div>
+
+      <h4 class="inv-titulo">Aprenda o básico</h4>
+      ${INV_APRENDA.map(([t, txt]) => `<details class="inv-card"><summary>${t}</summary><p>${txt}</p></details>`).join("")}
+
+      <h4 class="inv-titulo">Qual é o seu perfil?</h4>
+      <div id="inv-quiz">
+        ${[["Se seu investimento cair 10% num mês, você…", ["Vendo tudo", "Espero recuperar", "Compro mais"]],
+           ["Quando vai precisar desse dinheiro?", ["Em menos de 1 ano", "Em 1 a 5 anos", "Só daqui a 5+ anos"]],
+           ["O que importa mais?", ["Não perder nada", "Equilíbrio", "Ganhar mais no longo prazo"]]]
+          .map(([q, ops], i) => `<div class="inv-pergunta"><p>${q}</p><div class="inv-opcoes">${ops.map((o, j) => `<button class="chip" type="button" data-quiz="${i}" data-pontos="${j}">${o}</button>`).join("")}</div></div>`).join("")}
+        <div id="inv-perfil"></div>
+      </div>
+
+      <h4 class="inv-titulo">Primeiros passos</h4>
+      <ol class="inv-passos">
+        <li>Monte a reserva de emergência (3 a 6 meses de despesas).</li>
+        <li>Abra conta num banco ou corretora sem taxas escondidas.</li>
+        <li>Comece pequeno: Tesouro Selic ou CDB com liquidez diária.</li>
+        <li>Automatize o aporte todo mês, no dia que o salário cai.</li>
+        <li><b>Revise uma vez por ano:</b> atualize os valores, veja se a reserva continua completa e se os aportes acompanham sua renda.</li>
+      </ol>
+      <p class="inv-nota">A PoupaBot ensina e simula com os seus dados, mas quem decide onde investir é você. Em dúvida, procure um profissional certificado.</p>`;
+
+    const simular = () => {
+      const inicial = parseValor($("#inv-inicial").value);
+      const aporte = parseValor($("#inv-aporte").value);
+      const anos = Number($("#inv-anos").value) || 10;
+      const taxaAno = Math.max(0, Number(String($("#inv-taxa").value).replace(",", ".")) || 0) / 100;
+      const taxaMes = Math.pow(1 + taxaAno, 1 / 12) - 1;
+      let saldoSim = inicial, investido = inicial;
+      const linhas = [];
+      for (let ano = 1; ano <= anos; ano++) {
+        for (let m = 0; m < 12; m++) { saldoSim = saldoSim * (1 + taxaMes) + aporte; investido += aporte; }
+        linhas.push(`<tr><td>Ano ${ano}</td><td>${fmt(investido)}</td><td><b>${fmt(saldoSim)}</b></td></tr>`);
+      }
+      $("#inv-resultado").innerHTML = `
+        <div class="inv-resumo">
+          <div><span>Total investido</span><b>${fmt(investido)}</b></div>
+          <div><span>Juros ganhos</span><b class="positivo">${fmt(saldoSim - investido)}</b></div>
+          <div><span>Valor final</span><b>${fmt(saldoSim)}</b></div>
+        </div>
+        <table class="inv-tabela"><thead><tr><th>Ano</th><th>Você colocou</th><th>Saldo</th></tr></thead>
+        <tbody>${linhas.join("")}</tbody></table>`;
+    };
+    ["inv-inicial", "inv-aporte", "inv-anos", "inv-taxa"].forEach((id) =>
+      $("#" + id).addEventListener("input", simular));
+    caixa.querySelectorAll("[data-taxa]").forEach((b) => b.addEventListener("click", () => {
+      $("#inv-taxa").value = b.dataset.taxa; simular();
+    }));
+    simular();
+
+    const respostas = [null, null, null];
+    caixa.querySelectorAll("[data-quiz]").forEach((b) => b.addEventListener("click", () => {
+      respostas[Number(b.dataset.quiz)] = Number(b.dataset.pontos);
+      b.parentElement.querySelectorAll(".chip").forEach((c) => c.classList.toggle("selecionado", c === b));
+      if (respostas.some((r) => r === null)) return;
+      const total = respostas.reduce((a, r) => a + r, 0);
+      const perfil = total <= 2
+        ? ["Conservador", "Prioridade: segurança. Exemplo educacional: reserva e renda fixa (Tesouro Selic, CDB com liquidez) com quase tudo do dinheiro."]
+        : total <= 4
+        ? ["Moderado", "Equilíbrio entre segurança e crescimento. Exemplo educacional: maioria em renda fixa e uma parte menor em FIIs ou fundos diversificados."]
+        : ["Arrojado", "Foco em crescimento de longo prazo, aceitando oscilações. Exemplo educacional: renda fixa para a reserva e parte relevante em FIIs/ações — só com dinheiro de prazo longo."];
+      $("#inv-perfil").innerHTML = `<div class="inv-perfil-resultado"><b>Seu perfil: ${perfil[0]}</b><p>${perfil[1]}</p></div>`;
+    }));
   }
 
   // (Re)desenha o histórico a partir de S.dados.conversas_granabot —
