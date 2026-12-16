@@ -122,6 +122,11 @@
     pontos: '<circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
+    painelFechar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+    painelAbrir: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+    usuario: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    setasVert: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+    dados: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
     setaDir: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
     setaCima: '<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>',
     setaBaixo: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
@@ -1154,122 +1159,61 @@
   // preferência (granario_menu_fixo_v1, o mesmo mecanismo local do
   // tema): com o menu fixado, hover/foco/toque NÃO recolhem — só
   // desafixar recolhe.
+  // ---------------- Sidebar v36: recolhível por botão ----------------
+  // Desktop: expandida (264px) por padrão, empurrando o conteúdo. O botão
+  // do cabeçalho recolhe para o trilho de ícones (76px) e a escolha fica
+  // salva neste navegador (granario_menu_fixo_v1: "1" expandida, "0"
+  // recolhida). Sem preferência salva, telas de tablet (< 1100px)
+  // começam recolhidas. Recolhida, cada item mostra o nome numa dica
+  // (mouse ou foco do teclado). Não expande mais só de passar o mouse.
   let menuExpandido = false;
-  let ponteiroNoMenu = false;
-  let focoNoMenu = false;
-  let expandidoPorToque = false;
-  let menuFixado = false;
-  try { menuFixado = localStorage.getItem("granario_menu_fixo_v1") !== "0"; /* v35: nasce expandido */ } catch (e) { /* ok */ }
-  let timerExpansaoMenu = null;
-  let timerRecolhimentoMenu = null;
-  let ignorarCliqueMenuAte = 0;
-
-  function cancelarRecolhimentoMenu() {
-    if (timerRecolhimentoMenu) { clearTimeout(timerRecolhimentoMenu); timerRecolhimentoMenu = null; }
-  }
-  function agendarRecolhimentoMenu() {
-    if (menuFixado) return;
-    cancelarRecolhimentoMenu();
-    timerRecolhimentoMenu = setTimeout(() => {
-      timerRecolhimentoMenu = null;
-      if (!ponteiroNoMenu && !focoNoMenu && !expandidoPorToque) definirMenuExpandido(false);
-    }, 300);
-  }
+  let menuFixado = true;
+  try {
+    const pref = localStorage.getItem("granario_menu_fixo_v1");
+    menuFixado = pref === null ? window.innerWidth >= 1100 : pref !== "0";
+  } catch (e) { /* ok */ }
   function definirMenuExpandido(exp) {
-    if (timerExpansaoMenu) { clearTimeout(timerExpansaoMenu); timerExpansaoMenu = null; }
-    if (!exp && menuFixado) return; // fixado: só o botão de fixar recolhe
-    if (exp) cancelarRecolhimentoMenu();
-    if (menuExpandido === !!exp) return;
     menuExpandido = !!exp;
     document.body.classList.toggle("nav-expandida", menuExpandido);
-    if (!menuExpandido) expandidoPorToque = false;
+    document.body.classList.toggle("nav-recolhida", !menuExpandido);
     esconderNavDica();
+    atualizarBotaoFixarMenu();
   }
-  // Botão de fixar do cabeçalho: reflete e alterna a preferência salva.
   function atualizarBotaoFixarMenu() {
     const b = $("#btn-fixar-menu");
     if (!b) return;
-    b.classList.toggle("fixado", menuFixado);
-    b.setAttribute("aria-pressed", menuFixado ? "true" : "false");
-    const rotulo = menuFixado ? "Desafixar menu" : "Fixar menu expandido";
+    const rotulo = menuExpandido ? "Recolher menu" : "Expandir menu";
+    b.innerHTML = icone(menuExpandido ? "painelFechar" : "painelAbrir", 18);
+    b.classList.toggle("fixado", menuExpandido);
+    b.setAttribute("aria-expanded", menuExpandido ? "true" : "false");
     b.setAttribute("aria-label", rotulo);
-    b.title = rotulo;
+    b.dataset.nome = rotulo;
   }
   function alternarMenuFixado() {
     menuFixado = !menuFixado;
     try { localStorage.setItem("granario_menu_fixo_v1", menuFixado ? "1" : "0"); } catch (e) { /* ok */ }
-    atualizarBotaoFixarMenu();
-    if (menuFixado) definirMenuExpandido(true);
-    else definirMenuExpandido(ponteiroNoMenu || focoNoMenu || expandidoPorToque);
+    definirMenuExpandido(menuFixado);
   }
-
-  // Liga os comportamentos do menu na sidebar (uma vez, no boot).
   function ligarMenuLateral() {
     const aside = document.querySelector(".sidebar");
     if (!aside) return;
-    // Botão de fixar do cabeçalho + preferência salva: quem fixou o
-    // menu já nasce com ele expandido.
     const btnFixar = $("#btn-fixar-menu");
-    if (btnFixar) {
-      btnFixar.innerHTML = icone("fixar", 18);
-      btnFixar.addEventListener("click", (ev) => { ev.stopPropagation(); alternarMenuFixado(); });
-    }
-    atualizarBotaoFixarMenu();
-    if (menuFixado) definirMenuExpandido(true);
-    aside.addEventListener("mouseenter", () => {
-      ponteiroNoMenu = true;
-      cancelarRecolhimentoMenu();
-      if (!menuExpandido && !timerExpansaoMenu) {
-        timerExpansaoMenu = setTimeout(() => {
-          timerExpansaoMenu = null;
-          definirMenuExpandido(true);
-        }, 100);
-      }
-    });
-    aside.addEventListener("mouseleave", () => {
-      ponteiroNoMenu = false;
-      esconderNavDica();
-      if (timerExpansaoMenu) { clearTimeout(timerExpansaoMenu); timerExpansaoMenu = null; }
-      if (!expandidoPorToque && !focoNoMenu) agendarRecolhimentoMenu();
-    });
-    // Tooltip do trilho: qualquer elemento com data-nome dentro da
-    // sidebar (itens de navegação, perfil e botões do rodapé).
-    aside.addEventListener("mouseover", (ev) => {
+    if (btnFixar) btnFixar.addEventListener("click", (ev) => { ev.stopPropagation(); alternarMenuFixado(); });
+    definirMenuExpandido(menuFixado);
+    // Dica do trilho: qualquer elemento com data-nome dentro da sidebar.
+    const dica = (ev) => {
       const alvo = ev.target.closest ? ev.target.closest("[data-nome]") : null;
       if (alvo && aside.contains(alvo)) mostrarNavDica(alvo);
-    });
+    };
+    aside.addEventListener("mouseover", dica);
+    aside.addEventListener("focusin", dica);
     aside.addEventListener("mouseout", (ev) => {
       if (ev.target.closest && ev.target.closest("[data-nome]")) esconderNavDica();
     });
-    aside.addEventListener("focusin", () => { focoNoMenu = true; definirMenuExpandido(true); });
-    aside.addEventListener("focusout", (ev) => {
-      if (ev.relatedTarget && aside.contains(ev.relatedTarget)) return;
-      focoNoMenu = false;
-      esconderNavDica();
-      if (!expandidoPorToque && !ponteiroNoMenu) agendarRecolhimentoMenu();
-    });
-    aside.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType === "touch" && !menuExpandido) {
-        expandidoPorToque = true;
-        definirMenuExpandido(true);
-        ignorarCliqueMenuAte = Date.now() + 500;
-      }
-    });
-    // Captura: o clique do toque que EXPANDIU não pode vazar para o
-    // item tocado; já o clique seguinte (menu aberto) aciona o item e
-    // recolhe o menu sobreposto.
-    aside.addEventListener("click", (ev) => {
-      if (Date.now() < ignorarCliqueMenuAte) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        return;
-      }
-      esconderNavDica();
-      if (expandidoPorToque) definirMenuExpandido(false);
-    }, true);
-    document.addEventListener("click", (ev) => {
-      if (expandidoPorToque && !aside.contains(ev.target)) definirMenuExpandido(false);
-    });
+    aside.addEventListener("focusout", () => esconderNavDica());
+    aside.addEventListener("click", () => esconderNavDica(), true);
+    const navRolagem = aside.querySelector(".sb-nav");
+    if (navRolagem) navRolagem.addEventListener("scroll", () => esconderNavDica(), { passive: true });
   }
 
   // Tooltip do trilho: elemento único em position:fixed, fora da
@@ -1339,7 +1283,7 @@
       <div class="sheet-pega" aria-hidden="true"></div>
       ${itens}${instalar}${sair}
       <button class="sheet-item sheet-cancelar" id="sheet-fechar" type="button">${icone("x", 21)}<span>Cancelar</span></button>
-      <div class="sheet-rodape"><span>Poupaí v3.5</span><span>Feito por Lucas Carvalho</span></div>
+      <div class="sheet-rodape"><span>Poupaí v3.6</span><span>Feito por Lucas Carvalho</span></div>
     </div></div>`;
     const fundo = $(".sheet-fundo", caixa);
     if (fundo) fundo.addEventListener("click", (ev) => { if (ev.target === fundo) fecharMais(); });
@@ -5533,7 +5477,7 @@
       ? "Conta conectada ao Supabase. Seus dados ficam no seu projeto, protegidos por RLS."
       : "Modo local ativo: os dados ficam neste navegador (localStorage)."}</p>
 
-    <section class="painel"><h3>Meu perfil</h3>
+    <section class="painel" id="cfg-perfil"><h3>Meu perfil</h3>
       <div class="perfil-cab">
         <span class="avatar-iniciais" aria-hidden="true">${esc(iniciaisCfg)}</span>
         <div class="perfil-txt"><b>${esc(S.profile?.nome || S.profile?.email || "")}</b><span>Plano ${esc(planoAtual)}</span></div>
@@ -5547,7 +5491,7 @@
       </form>
     </section>
 
-    <section class="painel"><h3>Minha assinatura <span class="sub">— registro do plano, sem cobrança por enquanto</span></h3>
+    <section class="painel" id="cfg-assinatura"><h3>Minha assinatura <span class="sub">— registro do plano, sem cobrança por enquanto</span></h3>
       <div class="planos">
         ${PLANOS.map((pl) => `
         <div class="plano ${planoAtual === pl.id ? "destaque" : ""}">
@@ -5572,7 +5516,7 @@
       <div id="cfg-biometria-corpo"></div>
     </section>
 
-    <section class="painel"><h3>Meus dados</h3>
+    <section class="painel" id="cfg-dados"><h3>Meus dados</h3>
       <p style="color:var(--suave);margin-bottom:1rem">Baixe uma cópia dos seus dados quando quiser: backup completo em JSON (para guardar ou migrar) ou as movimentações em CSV (abre no Excel). Os arquivos são gerados aqui no seu navegador e contêm só os seus lançamentos — nunca senhas, tokens ou sessão.</p>
       <div style="display:flex;gap:.6rem;flex-wrap:wrap">
         <button class="btn btn-verde" id="btn-backup">Baixar backup completo (JSON)</button>
@@ -5664,27 +5608,87 @@
   function encerrarCarregamento() { const d = $("#boot-load"); if (d) d.remove(); }
 
   // ---------------- Entrada no app ----------------
+  // ---------------- Cartão de perfil da sidebar (v36) ----------------
+  // Avatar de iniciais reais, nome, e-mail (cortado com reticências e
+  // completo na dica), plano e status da conexão: "Conta conectada"
+  // (Supabase), "Modo local" (localStorage) ou "Sem internet" (o
+  // navegador avisa quando a rede cai). Clicar abre o menu de conta,
+  // que leva às seções reais de Configurações.
+  let perfilEventosLigados = false;
+  function fecharMenuPerfil() {
+    const menu = $("#sb-perfil-menu"), btn = $("#sb-perfil");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+  function abrirMenuPerfil() {
+    const menu = $("#sb-perfil-menu"), btn = $("#sb-perfil");
+    if (!menu || !btn) return;
+    esconderNavDica();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const primeiro = menu.querySelector("[role='menuitem']");
+    if (primeiro) primeiro.focus();
+  }
   function montarUsuarioInfo() {
     const info = $("#usuario-info");
+    if (!info) return;
     const nome = S.profile?.nome || S.profile?.email || "";
-    // Avatar de iniciais reais (nome do perfil; sem foto no sistema) e
-    // coroa dourada só no plano Premium — como na referência visual.
     const partes = (S.profile?.nome || "").trim().split(/\s+/).filter(Boolean);
     const iniciais = partes.length >= 2
       ? (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
-      : (partes[0] || S.profile?.email || "G").slice(0, 2).toUpperCase();
-    const premium = (S.profile?.plano || "essencial") === "premium";
-    // E-mail real da conta como segunda linha do perfil (rodapé v24) —
-    // só quando ele não é o próprio nome exibido (perfil sem nome usa o
-    // e-mail como nome; repetir seria ruído).
+      : (partes[0] || S.profile?.email || "P").slice(0, 2).toUpperCase();
+    const plano = S.profile?.plano || "essencial";
+    const planoNome = plano.charAt(0).toUpperCase() + plano.slice(1);
+    const premium = plano === "premium";
     const email = S.profile?.email || "";
     const mostrarEmail = !!(nome && email && email !== nome);
-    info.innerHTML = `<div class="usuario-bloco" data-nome="${esc(nome ? `${nome} · Plano ${S.profile?.plano || "essencial"}` : "Minha conta")}">
-      <span class="avatar-iniciais" aria-hidden="true">${esc(iniciais)}</span>
-      <div class="usuario-txt">${nome ? `<b>${esc(nome)}</b>` : ""}
-        ${mostrarEmail ? `<span class="usuario-email">${esc(email)}</span>` : ""}
-        <span class="usuario-plano">${premium ? `<span class="coroa">${icone("coroa", 13)}</span>` : ""}Plano ${esc(S.profile?.plano || "essencial")} · ${S.modo === "supabase" ? "Conta conectada" : "Modo local (navegador)"}</span></div>
+    const online = navigator.onLine !== false;
+    const [stClasse, stTexto] = !online ? ["offline", "Sem internet"]
+      : S.modo === "supabase" ? ["online", "Conta conectada"] : ["local", "Modo local"];
+    info.innerHTML = `
+    <button type="button" class="sb-perfil" id="sb-perfil" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-perfil-menu" data-nome="${esc(nome || "Minha conta")}">
+      <span class="sb-avatar" aria-hidden="true">${esc(iniciais)}<i class="sb-status ${stClasse}"></i></span>
+      <span class="sb-perfil-txt">
+        <b class="sb-perfil-nome">${esc(nome || "Minha conta")}</b>
+        ${mostrarEmail ? `<span class="sb-perfil-email" title="${esc(email)}">${esc(email)}</span>` : ""}
+        <span class="sb-perfil-meta">${premium ? `<span class="coroa">${icone("coroa", 12)}</span>` : ""}<span>Plano ${esc(planoNome)}</span></span>
+      </span>
+      <span class="sb-perfil-seta" aria-hidden="true">${icone("setasVert", 16)}</span>
+    </button>
+    <div class="sb-perfil-menu" id="sb-perfil-menu" role="menu" aria-label="Conta" hidden>
+      <div class="sb-pm-cab">
+        <b>${esc(nome || "Minha conta")}</b>
+        ${email ? `<span title="${esc(email)}">${esc(email)}</span>` : ""}
+        <span class="sb-pm-status ${stClasse}"><i></i>${stTexto}</span>
+      </div>
+      <button type="button" role="menuitem" data-perfil-ir="cfg-perfil">${icone("usuario", 17)}<span>Meu perfil</span></button>
+      <button type="button" role="menuitem" data-perfil-ir="cfg-assinatura">${icone("coroa", 17)}<span>Plano e assinatura</span></button>
+      <button type="button" role="menuitem" data-perfil-ir="cfg-dados">${icone("dados", 17)}<span>Meus dados e backup</span></button>
+      <button type="button" role="menuitem" data-perfil-ir="">${icone("config", 17)}<span>Configurações</span></button>
     </div>`;
+    $("#sb-perfil").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if ($("#sb-perfil-menu").hidden) abrirMenuPerfil(); else fecharMenuPerfil();
+    });
+    $$("[data-perfil-ir]", info).forEach((b) => b.addEventListener("click", () => {
+      fecharMenuPerfil();
+      navegar("config");
+      const alvo = b.dataset.perfilIr && document.getElementById(b.dataset.perfilIr);
+      if (alvo) setTimeout(() => alvo.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    }));
+    if (!perfilEventosLigados) {
+      perfilEventosLigados = true;
+      document.addEventListener("click", (ev) => {
+        const menu = $("#sb-perfil-menu");
+        if (menu && !menu.hidden && !ev.target.closest("#usuario-info")) fecharMenuPerfil();
+      });
+      document.addEventListener("keydown", (ev) => {
+        const menu = $("#sb-perfil-menu");
+        if (ev.key === "Escape" && menu && !menu.hidden) { fecharMenuPerfil(); const b = $("#sb-perfil"); if (b) b.focus(); }
+      });
+      window.addEventListener("online", montarUsuarioInfo);
+      window.addEventListener("offline", montarUsuarioInfo);
+    }
   }
 
   function entrarNoApp() {
@@ -5778,7 +5782,14 @@
       });
     });
     $("#btn-sair").innerHTML = `${icone("sair", 20)}<span>Sair da conta</span>`;
-    $("#btn-sair").addEventListener("click", async () => { await S.signOut(); location.reload(); });
+    // v36: sair pede confirmação (vale para o rodapé, a folha "Mais" e o
+    // menu do Dashboard — todos acionam este mesmo botão).
+    $("#btn-sair").addEventListener("click", async () => {
+      const ok = await confirmarAcao("Sair da conta",
+        "Você vai sair do Poupaí neste aparelho. Seus dados continuam salvos na sua conta.", "Sair da conta");
+      if (!ok) return;
+      await S.signOut(); location.reload();
+    });
     const btnInstalarApp = $("#btn-instalar-app");
     if (btnInstalarApp) {
       btnInstalarApp.innerHTML = `${icone("instalar", 20)}<span>Instalar o Poupaí</span>`;

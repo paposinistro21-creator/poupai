@@ -1,0 +1,45 @@
+POUPAÍ v36 — SIDEBAR RECONSTRUÍDA
+=================================
+
+ESTRUTURA
+- Altura total da tela em 3 blocos: cabeçalho fixo no topo, menu no centro
+  com rolagem própria (só o menu rola em telas baixas) e rodapé fixo embaixo.
+- Cabeçalho: ícone do escudo num selo grafite, "Poupaí" em tipografia forte
+  e botão de recolher/expandir (ícone Lucide de painel), com separador.
+- Menu: VISÃO GERAL (Dashboard) · FINANCEIRO (Receitas, Despesas, Cartões,
+  Extras) · PLANEJAMENTO (Metas) · ANÁLISES (Relatórios, PoupaBot) ·
+  ADMINISTRAÇÃO (Configurações). Nenhuma opção removida.
+- Item ativo: fundo grafite sutil com brilho amarelo, ícone amarelo, texto
+  branco e indicador lateral amarelo animado.
+- Rodapé: Instalar o Poupaí · Tema claro/escuro · Sair da conta (só com
+  Supabase), cartão de perfil e versão.
+
+PERFIL
+- Cartão com avatar de iniciais, nome, e-mail (cortado com reticências e
+  completo ao passar o mouse), plano e bolinha de status:
+  verde = conta conectada, amarelo = modo local, cinza = sem internet.
+- Clique abre o menu da conta: Meu perfil, Plano e assinatura, Meus dados e
+  backup, Configurações (leva direto à seção certa em Configurações).
+  Fecha com clique fora ou Esc.
+
+INTERAÇÕES
+- Recolher/expandir pelo botão (a escolha fica salva no navegador).
+  Desktop abre expandido; tablet (< 1100px) abre recolhido.
+- Recolhido: trilho de ícones com dica do nome ao passar o mouse ou com Tab.
+- Sair da conta pede confirmação (vale também para o "Sair" do celular e do
+  menu do Dashboard).
+- Celular: a sidebar some; a navegação continua na barra inferior + "Mais".
+
+ARQUIVOS ALTERADOS
+  index.html, poupai-xp.css, js/app.js, sw.js (cache v36)
+
+TESTES REALIZADOS (pré-visualização local, sem Supabase)
+[ok] Expandida/recolhida, preferência salva, conteúdo acompanha a largura
+[ok] Dica do nome com o menu recolhido
+[ok] Navegação por todos os itens e item ativo
+[ok] Menu do perfil (abre, fecha, leva à seção certa de Configurações)
+[ok] Alternância de tema
+[ok] Confirmação antes de sair (Cancelar mantém logado)
+[ok] Tela baixa (620px): só o menu rola, cabeçalho e rodapé fixos
+[ok] Tablet 1024px recolhido · celular sem sidebar
+[ok] Nenhum erro no console
